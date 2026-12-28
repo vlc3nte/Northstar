@@ -7,6 +7,12 @@ Designed to take advantage of modern smartphone sensors, Northstar delivers high
 
 ---
 
+## Download
+
+Download the latest signed APK from the **[Releases](../../releases)** page.
+
+---
+
 ## Features
 
 - **High-frequency motion tracking:** Supports gyroscope sampling rates of up to approximately **400–420 Hz** on compatible devices.
@@ -164,7 +170,4 @@ Northstar includes several personalization options:
 **Northstar**  
 *I found the name cool because of the Polaris star*
 
-Co-authored-by: Claude <noreply@anthropic.com>
-Co-authored-by: Antigravity <antigravity@google.com>
-
-(To clarify, Claude helped me in the original quaternion logic on the first version on Solar 2D, then Antigravity ported it to java as I have no experience with it.)
+(To clarify, yes it was vibecoded to an extent, Claude helped me in the original quaternion logic on the first version on Solar 2D, then Antigravity ported it to java as I have no experience with it.)
