@@ -56,8 +56,8 @@ All settings persist in `northstar_config.json` inside app internal storage (`Co
 | --- | --- | --- |
 | `ip` | `192.168.15.3` | Target PC IPv4 address for OpenTrack UDP packets. |
 | `port` | `4242` | Target UDP port (`1–65535`). |
-| `smoothing` | `79` | Output smoothing percentage (`0–100%`). Lower = snappier, higher = smoother. |
-| `stability` | `0` | Soft stability zone (`0–100%`). Slows tiny micro-movements while keeping fast turns responsive. |
+| `smoothing` | `80` | Output smoothing percentage (`0–100%`). Lower = snappier, higher = smoother. |
+| `stability` | `40` | Soft stability zone (`0–100%`). Slows tiny micro-movements while keeping fast turns responsive. |
 | `volumeRecenter` | `true` | Enables volume button quick-tap recenter & 1.5 s hold calibration. |
 | `adaptiveColors` | `true` | Extracts HUD accent/muted/line colors from the active background image. |
 | `tiltCorrection` | `true` | Uses the accelerometer gravity vector to stabilize pitch/roll drift. |
