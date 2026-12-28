@@ -1,4 +1,4 @@
-# Northstar — Android Head Tracker for DCS / OpenTrack
+# Northstar: Android Head Tracker for DCS / OpenTrack
 
 Northstar is a minimalist, high-frequency Android head tracker ported from Solar2D to native Java for direct access to fast hardware sensors (e.g. **~400–420 Hz** gyroscope on a Motorola G15). It fuses gyroscope, accelerometer, and optional magnetometer data using quaternion integration and streams 6-DOF orientation packets to **OpenTrack** over local UDP.
 
@@ -42,9 +42,9 @@ Northstar is a minimalist, high-frequency Android head tracker ported from Solar
 - **Volume button shortcuts** (when **Volume Recenter** is enabled in Settings and the app is focused):
   - **Quick tap** (`Volume Up` or `Volume Down`): recenters yaw/pitch/roll with a short single vibration (`45 ms`).
   - **Hold for 1.5 s**: skips recentering and starts a 2 s gyro bias calibration with:
-    - **1 solid pulse (`140 ms`)** — calibration started (`CALIBRATING...` smoothly animates in on the dashboard).
-    - **2 short pulses (`65 ms`, `90 ms` pause, `65 ms`)** — calibration succeeded and bias saved.
-    - **3 quick pulses (`40 ms`)** — calibration failed / timed out (keep the phone still and try again).
+    - **1 solid pulse (`140 ms`)**: calibration started (`CALIBRATING...` smoothly animates in on the dashboard).
+    - **2 short pulses (`65 ms`, `90 ms` pause, `65 ms`)**: calibration succeeded and bias saved.
+    - **3 quick pulses (`40 ms`)**: calibration failed / timed out (keep the phone still and try again).
 
 ---
 
@@ -69,7 +69,7 @@ All settings persist in `northstar_config.json` inside app internal storage (`Co
 ## How the Systems Work
 
 ### 1. Sensor Pipeline (`service/TrackingService.java`)
-- **`TYPE_GYROSCOPE`** runs at `SENSOR_DELAY_FASTEST` on `NorthstarSensorThread` (`THREAD_PRIORITY_MORE_FAVORABLE`). Requires `HIGH_SAMPLING_RATE_SENSORS` in `AndroidManifest.xml` for rates above 200 Hz.
+- **`TYPE_GYROSCOPE`** runs at `SENSOR_DELAY_FASTEST` on `NorthstarSensorThread` (`THREAD_PRIORITY_MORE_FAVORABLE`) with nanosecond timestamps. Requires `HIGH_SAMPLING_RATE_SENSORS` in `AndroidManifest.xml` for rates above 200 Hz.
 - **`TYPE_ACCELEROMETER`** runs at `SENSOR_DELAY_GAME` (~50 Hz) to supply the gravity vector for tilt correction and magnetic heading.
 - **`TYPE_MAGNETIC_FIELD`** runs at `SENSOR_DELAY_GAME` **only while Compass Assist is ON**. Heading is computed directly via `SensorManager.getRotationMatrix` + `getOrientation` (without Android's gyro-fused rotation vector) so the compass stays an independent yaw reference.
 - Delta time (`dt`) is computed from monotonic `event.timestamp` nanoseconds (`(ts - lastGyroNs) * 1e-9`) and clamped to `[0, 0.25] s`.
@@ -101,7 +101,7 @@ All settings persist in `northstar_config.json` inside app internal storage (`Co
 
 ## Project Structure
 
-```
+```text
 app/src/main/java/com/whiff/northstar/
 ├── MainActivity.java            # UI host, lifecycle binding, volume-button shortcuts
 ├── service/
@@ -131,11 +131,11 @@ app/src/main/java/com/whiff/northstar/
 - **Add/remove backgrounds**: place pre-blurred PNG/JPG files in `app/src/main/assets/backgrounds/` and update `Backgrounds.LIST` in `assets/Backgrounds.java`.
 - **Change UDP send rate**: edit `SEND_HZ` in `service/TrackingService.java` (e.g. `75`, `100`, `120`, or `0` for unlimited).
 - **Tune fusion behavior**: adjust constants at the top of `core/Fusion.java`:
-  - `SPEED_GAIN`, `STAB_ZONE`, `STAB_MIN` — responsiveness vs. micro-jitter stability.
-  - `AUTO_BIAS`, `BIAS_RMS_DPS`, `BIAS_MEAN_DPS`, `BIAS_MAX_DEV_DPS` — auto-bias aggressiveness.
-  - `CAL_SETTLE`, `CAL_MOTION_DPS`, `CAL_STD_DPS`, `CAL_TIMEOUT` — manual calibration tolerance.
-  - `TILT_KP`, `TILT_SPEED_MAX`, `TILT_MAG_TOL`, `TILT_FAULT_DEG` — gravity correction.
-  - `MAG_*` — compass stability, voting thresholds, deadband, and ECC speed.
+  - `SPEED_GAIN`, `STAB_ZONE`, `STAB_MIN` : responsiveness vs. micro-jitter stability.
+  - `AUTO_BIAS`, `BIAS_RMS_DPS`, `BIAS_MEAN_DPS`, `BIAS_MAX_DEV_DPS` : auto-bias aggressiveness.
+  - `CAL_SETTLE`, `CAL_MOTION_DPS`, `CAL_STD_DPS`, `CAL_TIMEOUT` : manual calibration tolerance.
+  - `TILT_KP`, `TILT_SPEED_MAX`, `TILT_MAG_TOL`, `TILT_FAULT_DEG` : gravity correction.
+  - `MAG_*` : compass stability, voting thresholds, deadband, and ECC speed.
 - **Change complementary hue for adaptive theme**: change `HUE_SHIFT` in `core/Theme.java` (`0f` = same hue as background, `180f` = complementary).
 - **Change volume-hold calibration delay**: edit `VOLUME_HOLD_CALIBRATE_MS` (`1500L`) in `MainActivity.java`.
 - **Experimental neck-pivot translation**: `core/Tracking.java` already includes `setPivotEnabled(true)` and `setPivotRadius(cm)` if you want to approximate X/Y/Z translation from head rotation.
@@ -156,4 +156,4 @@ app/src/main/java/com/whiff/northstar/
 
 - Volume-button shortcuts only fire while the app window is focused (screen on). With the screen off under `SENSOR LOCKED`, recenter from OpenTrack/DCS or the notification's **Recenter** action.
 - UDP is connectionless; a local send does not guarantee OpenTrack received the packet.
-- Gyroscope-only yaw can drift slightly over long sessions—use **Volume quick-tap**, **Compass Assist**, or **1.5 s hold calibration** as needed.
+- Gyroscope-only yaw can drift slightly over long sessions. Use **Volume quick-tap**, **Compass Assist**, or **1.5 s hold calibration** as needed.
