@@ -167,3 +167,4 @@ Northstar includes several personalization options:
 Co-authored-by: Claude <noreply@anthropic.com>
 Co-authored-by: Antigravity <antigravity@google.com>
 
+(To clarify, Claude helped me in the original quaternion logic on the first version on Solar 2D, then Antigravity ported it to java as I have no experience with it.)
