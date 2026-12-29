@@ -30,26 +30,26 @@ Download the latest signed APK from the **[Releases](../../releases)** page.
 
 ## Technical Architecture
 
-Northstar uses a multi-stage sensor processing pipeline designed to provide stable, responsive head tracking under real-world conditions.
+Northstar uses a sensor processing pipeline designed to provide stable, responsive head tracking under gameplay conditions.
 
 ### Sensor Fusion
 
 Northstar combines gyroscope and accelerometer measurements through quaternion-based orientation integration.
 
-Its tracking pipeline incorporates:
+Its tracking pipeline basically is:
 
 - **Gyroscope integration:** Continuous orientation tracking with calibrated angular velocity.
-- **Automatic bias compensation:** Adaptive drift correction using multi-stage motion and stillness detection.
+- **Automatic bias compensation:** Adaptive drift correction using motion and stillness detection.
 - **Motion-aware calibration:** Calibration designed to tolerate minor involuntary movement while maintaining reliable reference measurements.
 - **Gravity-based correction:** Accelerometer-assisted pitch and roll stabilization.
-- **Optional compass assistance:** Magnetometer-based heading reference to help mitigate long-term yaw drift.
+- **Optional compass assistance:** Magnetometer-based heading reference to help mitigate longterm yaw drift.
 
 ### Adaptive Tracking
 
 Northstar uses adaptive filtering to balance responsiveness and stability.
 
 - **Adaptive smoothing:** Dynamically adjusts filtering behavior according to head movement speed.
-- **Stability control:** Reduces unwanted micro-movements without unnecessarily suppressing intentional head movement.
+- **Stability control:** Reduces unwanted micro-movements without unnecessarily reducing intentional head movement.
 - **Yaw stabilization:** Provides additional heading stability when compass assistance is disabled.
 
 ### Low-Latency Networking
@@ -60,7 +60,7 @@ The networking pipeline prioritizes the latest available tracking pose rather th
 
 ### Android Integration
 
-Northstar uses Android's native sensor framework and a dedicated processing pipeline to minimize unnecessary work between sensor acquisition and network transmission.
+Northstar uses Android's native sensor framework and a dedicated processing pipeline to minimize work between sensor acquisition and network transmission.
 
 The application is designed around responsive sensor acquisition, efficient processing, and consistent tracking output.
 
