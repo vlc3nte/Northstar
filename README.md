@@ -16,7 +16,6 @@ Designed to take advantage of modern smartphone sensors, Northstar delivers high
 
 The entire current Java version is vibecoded, because it is a **port** from the Lua prototype on **Solar 2D**. I grew up learning Lua, and when I searched an engine to test and create this app, it was the first thing that caught my mind. All the code on the multiple private Solar 2D prototypes were made by me, except most of the Fusion code, as I suck with quaternion math and calculating multiple numbers and variables packed at once, those were made with **Claude**. The GUI which I kept in the port was made by Chat GPT, because Solar 2D natively did not feature an interface creator, but the backend was mine. After another 1 hour of research I figured out I could leave the 90hz cap mark if I got access to the HIGH_SAMPLING_RATE_SENSORS permission on Android, which makes this app able to reach the 400hz polling rate, and make the feature that enables foreground service, but those were only available on Kotlin/Java. I spent hours and hours trying to make a plugin that works, but failed miserably, then I decided to port the entire thing to Android Studio, which featured the Antigravity agent, it did the port for me as I have literally no experience with Java (learning it now so I can maintain this app without asking the AI for every quirky thing). After that the only thing changed was some of the Fusion logic and the UI animation of the calibrating text.
 
-
 ---
 
 ## Download
