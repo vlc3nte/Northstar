@@ -170,7 +170,7 @@ Northstar is designed to take advantage of the sensor capabilities of modern And
 | Default UDP transmission | 75 Hz |
 | UDP protocol | OpenTrack compatible |
 | Network | Local Wi-Fi |
-| Tracking | 6-DOF capable |
+| Tracking | 3-DOF capable |
 
 <sub>Actual performance depends on device hardware, Android version, sensor capabilities, and network conditions.</sub>
 
