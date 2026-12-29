@@ -1,4 +1,9 @@
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/northstar_icon.webp" alt="Northstar Icon" width="110" />
+</p>
+
 # Northstar
+
 ### Android Head Tracker for DCS / OpenTrack
 
 Northstar is a high-performance Android head tracking application designed for flight simulation. Built with responsiveness, precision, and reliability in mind, it transforms your Android device into a wireless 6-DOF head tracker for **DCS World**, **OpenTrack**, and other compatible simulators.
