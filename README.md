@@ -15,8 +15,6 @@ Download the latest signed APK from the **[Releases](../../releases)** page.
 
 https://www.virustotal.com/gui/file/b0cb68d4c78e8c97fc02e41005f17564903912fbf73ff78c3e8729e1df0210f2
 
-(This is the bare minimum for a closed-source app, it still doesn't prove much on the inside but it is something that I can do)
-
 ---
 
 ## Features
