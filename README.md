@@ -22,7 +22,7 @@ https://www.virustotal.com/gui/file/b0cb68d4c78e8c97fc02e41005f17564903912fbf73f
 ## Features
 
 - **High-frequency motion tracking:** Supports gyroscope sampling rates of up to approximately **400–420 Hz** on compatible devices.
-- **6-DOF tracking:** Provides yaw, pitch, roll, and optional positional tracking.
+- **3-DOF tracking:** Provides yaw, pitch, roll, and optional positional tracking.
 - **Advanced sensor fusion:** Combines motion sensors to deliver stable and responsive head tracking.
 - **Wireless UDP streaming:** Transmits tracking data directly to OpenTrack over your local network.
 - **Background tracking:** Keep tracking active with the display turned off using `LOCK SENSOR`.
