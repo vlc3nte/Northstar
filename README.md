@@ -28,6 +28,44 @@ Download the latest signed APK from the **[Releases](../../releases)** page.
 
 ---
 
+## Technical Architecture
+
+Northstar uses a multi-stage sensor processing pipeline designed to provide stable, responsive head tracking under real-world conditions.
+
+### Sensor Fusion
+
+Northstar combines gyroscope and accelerometer measurements through quaternion-based orientation integration.
+
+Its tracking pipeline incorporates:
+
+- **Gyroscope integration:** Continuous orientation tracking with calibrated angular velocity.
+- **Automatic bias compensation:** Adaptive drift correction using multi-stage motion and stillness detection.
+- **Motion-aware calibration:** Calibration designed to tolerate minor involuntary movement while maintaining reliable reference measurements.
+- **Gravity-based correction:** Accelerometer-assisted pitch and roll stabilization.
+- **Optional compass assistance:** Magnetometer-based heading reference to help mitigate long-term yaw drift.
+
+### Adaptive Tracking
+
+Northstar uses adaptive filtering to balance responsiveness and stability.
+
+- **Adaptive smoothing:** Dynamically adjusts filtering behavior according to head movement speed.
+- **Stability control:** Reduces unwanted micro-movements without unnecessarily suppressing intentional head movement.
+- **Yaw stabilization:** Provides additional heading stability when compass assistance is disabled.
+
+### Low-Latency Networking
+
+Tracking data is transmitted to OpenTrack over UDP using a compact, compatible packet format.
+
+The networking pipeline prioritizes the latest available tracking pose rather than accumulating outdated frames. This helps prevent latency buildup during temporary network interruptions.
+
+### Android Integration
+
+Northstar uses Android's native sensor framework and a dedicated processing pipeline to minimize unnecessary work between sensor acquisition and network transmission.
+
+The application is designed around responsive sensor acquisition, efficient processing, and consistent tracking output.
+
+---
+
 ## Quick Start
 
 ### 1. OpenTrack (PC)
