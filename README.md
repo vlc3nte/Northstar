@@ -36,39 +36,28 @@ https://www.virustotal.com/gui/file/b0cb68d4c78e8c97fc02e41005f17564903912fbf73f
 
 ## Architecture
 
-Northstar uses a sensor processing pipeline designed to provide stable, responsive head tracking under gameplay conditions.
+## How It Works
+
+Northstar reads your phone's motion sensors directly through Android's native sensor API and sends orientation data to OpenTrack over your local Wi-Fi network.
 
 ### Sensor Fusion
 
-Northstar combines gyroscope and accelerometer measurements through quaternion-based orientation integration.
+- **Gyroscope integration:** Tracks continuous head rotation using calibrated angular velocity and quaternion-based orientation, avoiding gimbal lock.
+- **Automatic bias compensation:** Detects when your head is still and gradually compensates for gyroscope drift.
+- **Motion-aware calibration:** Accounts for small involuntary head movements during calibration, so you don't need to sit perfectly still.
+- **Gravity tilt correction:** Uses the accelerometer to keep pitch and roll aligned with real-world gravity.
+- **Optional compass assistance:** Uses the magnetometer as a heading reference to help reduce long-term yaw drift.
 
-Its tracking pipeline basically is:
+### Adaptive Filtering
 
-- **Gyroscope integration:** Continuous orientation tracking with calibrated angular velocity.
-- **Automatic bias compensation:** Adaptive drift correction using motion and stillness detection.
-- **Motion-aware calibration:** Calibration designed to tolerate minor involuntary movement while maintaining reliable reference measurements.
-- **Gravity-based correction:** Accelerometer-assisted pitch and roll stabilization.
-- **Optional compass assistance:** Magnetometer-based heading reference to help mitigate longterm yaw drift.
+- **Speed-based smoothing:** Keeps slow, subtle glances smooth while remaining responsive during fast head turns, such as checking your six in a dogfight.
+- **Stability control:** Filters out small unwanted movements when looking at cockpit instruments without adding noticeable lag to intentional movement.
+- **Yaw auto-centering:** Gradually compensates for yaw drift when compass assistance is disabled.
 
-### Adaptive Tracking
+### Low-Latency UDP Streaming
 
-Northstar uses adaptive filtering to balance responsiveness and stability.
-
-- **Adaptive smoothing:** Dynamically adjusts filtering behavior according to head movement speed.
-- **Stability control:** Reduces unwanted micro-movements without unnecessarily reducing intentional head movement.
-- **Yaw stabilization:** Provides additional heading stability when compass assistance is disabled.
-
-### Low-Latency Networking
-
-Tracking data is transmitted to OpenTrack over UDP using a compact, compatible packet format.
-
-The networking pipeline prioritizes the latest available tracking pose rather than accumulating outdated frames. This helps prevent latency buildup during temporary network interruptions.
-
-### Android Integration
-
-Northstar uses Android's native sensor framework and a dedicated processing pipeline to minimize work between sensor acquisition and network transmission.
-
-The application is designed around responsive sensor acquisition, efficient processing, and consistent tracking output.
+- Sends standard 48-byte little-endian `double` packets directly to OpenTrack over UDP. No PC companion server required.
+- Always prioritizes the **newest tracking pose** instead of queuing outdated packets, helping prevent latency buildup during temporary Wi-Fi interruptions.
 
 ---
 
