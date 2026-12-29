@@ -1,6 +1,3 @@
-<p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/northstar_icon.webp" alt="Northstar Icon" width="110" />
-</p>
 
 # Northstar
 
