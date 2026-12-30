@@ -50,8 +50,10 @@ public class TrackingService extends Service implements SensorEventListener {
     private static final String CHANNEL_ID = "northstar_tracking";
     private static final int NOTIFICATION_ID = 1001;
 
-    private static final int SEND_HZ = 75;
-    private static final long SEND_INTERVAL_NS = SEND_HZ > 0 ? (1_000_000_000L / SEND_HZ) : 0L;
+    private static final long[] VOTE_1_PATTERN = {0L, 1000L, 150L, 200L};
+    private static final long[] VOTE_2_PATTERN = {0L, 1000L, 150L, 200L, 150L, 200L};
+
+    private volatile long sendIntervalNs = 1_000_000_000L / Config.DEFAULT_OUTPUT_HZ;
 
     public interface ErrorListener {
         void onError(String title, String message);
@@ -81,14 +83,14 @@ public class TrackingService extends Service implements SensorEventListener {
     private HandlerThread sensorThread;
     private Handler sensorHandler;
 
-    private String destinationIp;
-    private int destinationPort;
+    private String destinationIp = "";
+    private int destinationPort = 0;
     private boolean compassListening = false;
     private boolean sensorsRunning = false;
     private boolean foregroundStarted = false;
-    private boolean sensorLocked = false;
+    private volatile boolean sensorLocked = false;
 
-    private ErrorListener errorListener;
+    private volatile ErrorListener errorListener;
 
     // Sensor thread state
     private long lastGyroNs = 0L;
@@ -116,6 +118,7 @@ public class TrackingService extends Service implements SensorEventListener {
         config.load();
         destinationIp = config.getIp();
         destinationPort = config.getPort();
+        setSendIntervalFromHz(config.getOutputHz());
 
         fusion = new Fusion();
         fusion.setSmoothing(config.getSmoothing());
@@ -204,10 +207,11 @@ public class TrackingService extends Service implements SensorEventListener {
     private void ensureTrackingActive() {
         acquireLocks();
 
-        if (!network.isRunning()) {
+        if (!network.isRunning() && hasNetworkDestination()) {
             Network.StartResult res = network.start(destinationIp, destinationPort);
-            if (!res.ok && errorListener != null) {
-                errorListener.onError("Northstar / UDP", res.error);
+            ErrorListener listener = errorListener;
+            if (!res.ok && listener != null) {
+                listener.onError("Northstar / UDP", res.error);
             }
         }
 
@@ -221,7 +225,7 @@ public class TrackingService extends Service implements SensorEventListener {
                 sensorManager.registerListener(this, gyroSensor,
                         SensorManager.SENSOR_DELAY_FASTEST, sensorHandler);
             } else if (errorListener != null) {
-                errorListener.onError("Northstar", "This device does not provide a gyroscope.");
+                errorListener.onError("Northstar", "I'm sorry, but this device does not provide a gyroscope :(");
             }
             if (accelSensor != null) {
                 sensorManager.registerListener(this, accelSensor,
@@ -284,12 +288,31 @@ public class TrackingService extends Service implements SensorEventListener {
         this.errorListener = listener;
     }
 
+    private boolean hasNetworkDestination() {
+        return destinationIp != null && !destinationIp.isEmpty() && destinationPort > 0;
+    }
+
+    private void setSendIntervalFromHz(int hz) {
+        int clamped = Config.clampOutputHz(hz);
+        sendIntervalNs = 1_000_000_000L / clamped;
+        nextSendNs = 0L;
+    }
+
+    public void applyOutputHz(int hz) {
+        setSendIntervalFromHz(hz);
+    }
+
     public void applyNetwork(String ip, int port) {
-        destinationIp = ip;
+        destinationIp = ip != null ? ip : "";
         destinationPort = port;
-        Network.StartResult res = network.start(ip, port);
-        if (!res.ok && errorListener != null) {
-            errorListener.onError("Northstar / UDP", res.error);
+        if (!hasNetworkDestination()) {
+            network.stop();
+        } else {
+            Network.StartResult res = network.start(destinationIp, destinationPort);
+            ErrorListener listener = errorListener;
+            if (!res.ok && listener != null) {
+                listener.onError("Northstar / UDP", res.error);
+            }
         }
         updateNotification();
     }
@@ -394,6 +417,14 @@ public class TrackingService extends Service implements SensorEventListener {
         return fusion.consumeResetAlert();
     }
 
+    public void vibrateCompassVote(int voteNumber) {
+        if (voteNumber == 1) {
+            vibrateWaveform(VOTE_1_PATTERN);
+        } else if (voteNumber == 2) {
+            vibrateWaveform(VOTE_2_PATTERN);
+        }
+    }
+
     public void vibrateShort() {
         vibrateOneShot(45L);
     }
@@ -461,13 +492,14 @@ public class TrackingService extends Service implements SensorEventListener {
             }
 
             if (network.isRunning()) {
-                if (SEND_INTERVAL_NS == 0L) {
+                long intervalNs = sendIntervalNs;
+                if (intervalNs <= 0L) {
                     network.send(0.0, 0.0, 0.0, sensorOri.yaw, sensorOri.pitch, sensorOri.roll);
                 } else if (ts >= nextSendNs) {
-                    if (nextSendNs == 0L || ts - nextSendNs > SEND_INTERVAL_NS * 3L) {
+                    if (nextSendNs == 0L || ts - nextSendNs > intervalNs * 3L) {
                         nextSendNs = ts;
                     }
-                    nextSendNs += SEND_INTERVAL_NS;
+                    nextSendNs += intervalNs;
                     network.send(0.0, 0.0, 0.0, sensorOri.yaw, sensorOri.pitch, sensorOri.roll);
                 }
             }
@@ -498,6 +530,13 @@ public class TrackingService extends Service implements SensorEventListener {
                 }
                 if (Math.abs(p) < 15.0 && Math.abs(r) < 15.0) {
                     fusion.setCompass(headingDeg);
+                }
+
+                int vote = fusion.consumeVoteAlert();
+                if (vote != 0) {
+                    vibrateCompassVote(vote);
+                } else if (fusion.consumeResetAlert()) {
+                    vibrateShort();
                 }
             }
         }
@@ -554,10 +593,14 @@ public class TrackingService extends Service implements SensorEventListener {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        String statusLine = hasNetworkDestination()
+                ? "Tracking to " + destinationIp + ":" + destinationPort
+                : "Waiting for IP & port";
+
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ns_notify)
                 .setContentTitle("Northstar")
-                .setContentText("Tracking to " + destinationIp + ":" + destinationPort)
+                .setContentText(statusLine)
                 .setContentIntent(openPending)
                 .setOngoing(true)
                 .setSilent(true)

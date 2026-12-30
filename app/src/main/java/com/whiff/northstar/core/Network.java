@@ -5,6 +5,7 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -45,6 +46,7 @@ public final class Network {
     private volatile String destination = null;
 
     private final byte[] packetBuffer = new byte[Serializer.PACKET_SIZE];
+    private final DatagramPacket reusablePacket = new DatagramPacket(packetBuffer, packetBuffer.length);
     private final Tracking.Pose pendingPose = new Tracking.Pose();
     private final AtomicBoolean sendScheduled = new AtomicBoolean(false);
 
@@ -114,7 +116,11 @@ public final class Network {
             pendingPose.roll = roll;
         }
         if (sendScheduled.compareAndSet(false, true)) {
-            sender.execute(this::flushLatest);
+            try {
+                sender.execute(this::flushLatest);
+            } catch (RejectedExecutionException e) {
+                sendScheduled.set(false);
+            }
         }
     }
 
@@ -147,8 +153,10 @@ public final class Network {
 
         try {
             Serializer.packPoseInto(packetBuffer, x, y, z, yaw, pitch, roll);
-            DatagramPacket packet = new DatagramPacket(packetBuffer, packetBuffer.length, addr, port);
-            sock.send(packet);
+            reusablePacket.setData(packetBuffer, 0, packetBuffer.length);
+            reusablePacket.setAddress(addr);
+            reusablePacket.setPort(port);
+            sock.send(reusablePacket);
         } catch (Exception ignored) {
             // UDP is best-effort; drop failed packet silently.
         }

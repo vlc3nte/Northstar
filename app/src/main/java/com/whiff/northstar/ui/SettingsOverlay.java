@@ -44,7 +44,14 @@ public final class SettingsOverlay extends FrameLayout {
         void onCompassChange(boolean enabled);
     }
 
+    public interface OutputHzChangeListener {
+        void onOutputHzChange(int hz);
+    }
+
     private static final float SLIDE_DP = 22f;
+    private static final int HINT_COLOR = Color.argb(120, 185, 190, 198);
+    private static final String IP_HINT = "Insert IP address";
+    private static final String PORT_HINT = "Insert UDP port";
     private static final String CAL_HINT = "Keep the phone still for 2 seconds to calibrate";
     private static final String COMPASS_LEARN_HINT =
             "COMPASS  /  LEARNING  /  LOOK LEFT AND RIGHT, PAUSE 3 S EACH";
@@ -54,6 +61,7 @@ public final class SettingsOverlay extends FrameLayout {
     private final Fusion fusion;
     private final NetworkChangeListener onNetworkChange;
     private final CompassChangeListener onCompassChange;
+    private final OutputHzChangeListener onOutputHzChange;
 
     private final float density;
     private final float slidePx;
@@ -74,6 +82,10 @@ public final class SettingsOverlay extends FrameLayout {
     private final TextView stabValue;
     private final NorthstarSlider stabSlider;
 
+    private final TextView hzLabel;
+    private final TextView hzValue;
+    private final NorthstarSlider hzSlider;
+
     private final TextView hintText;
     private final TextView statusText;
     private float[] statusColor = Theme.RED;
@@ -91,13 +103,15 @@ public final class SettingsOverlay extends FrameLayout {
     @SuppressLint("ClickableViewAccessibility")
     public SettingsOverlay(Context context, Config config, Theme theme, Fusion fusion,
                            NetworkChangeListener onNetworkChange,
-                           CompassChangeListener onCompassChange) {
+                           CompassChangeListener onCompassChange,
+                           OutputHzChangeListener onOutputHzChange) {
         super(context);
         this.config = config;
         this.theme = theme;
         this.fusion = fusion;
         this.onNetworkChange = onNetworkChange;
         this.onCompassChange = onCompassChange;
+        this.onOutputHzChange = onOutputHzChange;
         float wPx = context.getResources().getDisplayMetrics().widthPixels;
         float hPx = context.getResources().getDisplayMetrics().heightPixels;
         this.density = Math.min(wPx / 390f, hPx / 844f);
@@ -172,7 +186,7 @@ public final class SettingsOverlay extends FrameLayout {
         panel.addView(netLabels, netLabelsLp);
 
         int gap = dp(12);
-        int ipW = (int) Math.floor(panelWidth * 0.62);
+        int ipW = (int) Math.floor((panelWidth - gap) * 0.56);
         int portW = panelWidth - ipW - gap;
 
         ipLabel = makeText(context, "DESTINATION IP", 10f, Theme.toColor(theme.muted));
@@ -195,11 +209,11 @@ public final class SettingsOverlay extends FrameLayout {
         panel.addView(fieldsRow, fieldsRowLp);
 
         ipBg = makeFieldBackground();
-        ipField = makeEditText(context, "192.168.0.10", false, ipBg);
+        ipField = makeEditText(context, IP_HINT, false, ipBg);
         fieldsRow.addView(ipField, new LinearLayout.LayoutParams(ipW, dp(42)));
 
         portBg = makeFieldBackground();
-        portField = makeEditText(context, "4242", true, portBg);
+        portField = makeEditText(context, PORT_HINT, true, portBg);
         LinearLayout.LayoutParams portFieldLp = new LinearLayout.LayoutParams(portW, dp(42));
         portFieldLp.leftMargin = gap;
         fieldsRow.addView(portField, portFieldLp);
@@ -215,12 +229,12 @@ public final class SettingsOverlay extends FrameLayout {
         smoothLabel.setGravity(Gravity.START);
         smoothHeader.addView(smoothLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        smoothValue = makeText(context, "79%", 11f, Theme.toColor(Theme.WHITE));
+        smoothValue = makeText(context, "80%", 11f, Theme.toColor(Theme.WHITE));
         smoothValue.setGravity(Gravity.END);
         smoothHeader.addView(smoothValue, wrapWrap());
 
         smoothSlider = new NorthstarSlider(
-                context, theme, 79.0,
+                context, theme, Config.DEFAULT_SMOOTHING,
                 v -> {
                     fusion.setSmoothing(v);
                     smoothValue.setText(String.format(Locale.US, "%d%%", Math.round(v)));
@@ -246,12 +260,12 @@ public final class SettingsOverlay extends FrameLayout {
         stabLabel.setGravity(Gravity.START);
         stabHeader.addView(stabLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        stabValue = makeText(context, "0%", 11f, Theme.toColor(Theme.WHITE));
+        stabValue = makeText(context, "50%", 11f, Theme.toColor(Theme.WHITE));
         stabValue.setGravity(Gravity.END);
         stabHeader.addView(stabValue, wrapWrap());
 
         stabSlider = new NorthstarSlider(
-                context, theme, 0.0,
+                context, theme, Config.DEFAULT_STABILITY,
                 v -> {
                     fusion.setStability(v);
                     stabValue.setText(String.format(Locale.US, "%d%%", Math.round(v)));
@@ -262,6 +276,43 @@ public final class SettingsOverlay extends FrameLayout {
                 }
         );
         panel.addView(stabSlider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+        ));
+
+        // Output rate (Hz) slider
+        LinearLayout hzHeader = new LinearLayout(context);
+        hzHeader.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams hzHeaderLp = matchWrap();
+        hzHeaderLp.topMargin = dp(12);
+        panel.addView(hzHeader, hzHeaderLp);
+
+        hzLabel = makeText(context, "OUTPUT RATE", 11f, Theme.toColor(theme.muted));
+        hzLabel.setGravity(Gravity.START);
+        hzHeader.addView(hzLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        hzValue = makeText(context, Config.DEFAULT_OUTPUT_HZ + " Hz", 11f, Theme.toColor(Theme.WHITE));
+        hzValue.setGravity(Gravity.END);
+        hzHeader.addView(hzValue, wrapWrap());
+
+        hzSlider = new NorthstarSlider(
+                context, theme, Config.MIN_OUTPUT_HZ, Config.MAX_OUTPUT_HZ, Config.DEFAULT_OUTPUT_HZ,
+                v -> {
+                    int hz = Config.clampOutputHz((int) Math.round(v));
+                    hzValue.setText(String.format(Locale.US, "%d Hz", hz));
+                    if (this.onOutputHzChange != null) {
+                        this.onOutputHzChange.onOutputHzChange(hz);
+                    }
+                },
+                v -> {
+                    int hz = Config.clampOutputHz((int) Math.round(v));
+                    config.setOutputHz(hz);
+                    config.save();
+                    if (this.onOutputHzChange != null) {
+                        this.onOutputHzChange.onOutputHzChange(hz);
+                    }
+                }
+        );
+        panel.addView(hzSlider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
         ));
 
@@ -411,9 +462,9 @@ public final class SettingsOverlay extends FrameLayout {
         EditText et = new EditText(context);
         et.setBackground(bg);
         et.setHint(hint);
-        et.setHintTextColor(Theme.toColor(theme.muted, 0.5f));
+        et.setHintTextColor(HINT_COLOR);
         et.setTextColor(Theme.toColor(Theme.WHITE));
-        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * density);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f * density);
         et.setGravity(Gravity.CENTER);
         et.setSingleLine(true);
         et.setPadding(dp(8), 0, dp(8), 0);
@@ -422,14 +473,20 @@ public final class SettingsOverlay extends FrameLayout {
                 : (InputType.TYPE_CLASS_PHONE));
 
         InputFilter charFilter = (source, start, end, dest, dstart, dend) -> {
-            StringBuilder clean = new StringBuilder();
+            StringBuilder clean = null;
             for (int i = start; i < end; i++) {
                 char c = source.charAt(i);
-                if (Character.isDigit(c) || (!isPort && c == '.')) {
+                boolean allowed = Character.isDigit(c) || (!isPort && c == '.');
+                if (!allowed) {
+                    if (clean == null) {
+                        clean = new StringBuilder(end - start);
+                        clean.append(source, start, i);
+                    }
+                } else if (clean != null) {
                     clean.append(c);
                 }
             }
-            return clean.toString();
+            return clean != null ? clean.toString() : null;
         };
         et.setFilters(new InputFilter[]{
                 charFilter,
@@ -479,6 +536,18 @@ public final class SettingsOverlay extends FrameLayout {
         String portStr = portField.getText() != null
                 ? portField.getText().toString().trim() : "";
 
+        if (ip.isEmpty() && portStr.isEmpty()) {
+            if (!config.getIp().isEmpty() || config.getPort() != 0) {
+                config.setIp("");
+                config.setPort(0);
+                config.save();
+                if (onNetworkChange != null) {
+                    onNetworkChange.onNetworkChange("", 0);
+                }
+            }
+            return;
+        }
+
         int port;
         try {
             port = Integer.parseInt(portStr);
@@ -489,11 +558,10 @@ public final class SettingsOverlay extends FrameLayout {
         if (!Network.isValidIp(ip) || !Network.isValidPort(port)) {
             setStatus("INVALID IP OR PORT", Theme.RED);
             ipField.setText(config.getIp());
-            portField.setText(String.valueOf(config.getPort()));
+            portField.setText(config.getPort() > 0 ? String.valueOf(config.getPort()) : "");
             return;
         }
 
-        ipField.setText(ip);
         if (!ip.equals(config.getIp()) || port != config.getPort()) {
             config.setIp(ip);
             config.setPort(port);
@@ -536,6 +604,7 @@ public final class SettingsOverlay extends FrameLayout {
         portLabel.setTextColor(mu);
         smoothLabel.setTextColor(mu);
         stabLabel.setTextColor(mu);
+        hzLabel.setTextColor(mu);
         hintText.setTextColor(mu);
 
         int fieldFill = Theme.toColor(theme.fillOff);
@@ -547,6 +616,7 @@ public final class SettingsOverlay extends FrameLayout {
 
         smoothSlider.recolor();
         stabSlider.recolor();
+        hzSlider.recolor();
         statusText.setTextColor(Theme.toColor(statusColor, 1.0f));
     }
 
@@ -583,8 +653,12 @@ public final class SettingsOverlay extends FrameLayout {
         stabSlider.setValue(stab);
         stabValue.setText(String.format(Locale.US, "%d%%", Math.round(stab)));
 
+        int hz = config.getOutputHz();
+        hzSlider.setValue(hz);
+        hzValue.setText(String.format(Locale.US, "%d Hz", hz));
+
         ipField.setText(config.getIp());
-        portField.setText(String.valueOf(config.getPort()));
+        portField.setText(config.getPort() > 0 ? String.valueOf(config.getPort()) : "");
         refreshVolume(0L);
         refreshAdaptive(0L);
         refreshTilt(0L);

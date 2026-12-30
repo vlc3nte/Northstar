@@ -1,6 +1,7 @@
 package com.whiff.northstar;
 
 import com.whiff.northstar.core.Calibration;
+import com.whiff.northstar.core.Config;
 import com.whiff.northstar.core.Fusion;
 import com.whiff.northstar.core.Network;
 import com.whiff.northstar.core.Serializer;
@@ -58,6 +59,7 @@ public class NorthstarCoreTest {
         Fusion fusion = new Fusion();
         fusion.setTiltCorrection(false);
         fusion.setSmoothing(0.0); // fast response
+        fusion.setStability(0.0); // disable stability damping for pure integration test
         Fusion.Orientation out = new Fusion.Orientation();
 
         // 1 rad/s around +Z for 0.5 s at 400 Hz => ~28.6479 deg (yaw inverted)
@@ -148,5 +150,58 @@ public class NorthstarCoreTest {
         assertTrue(Network.isValidPort(4242));
         assertFalse(Network.isValidPort(0));
         assertFalse(Network.isValidPort(70000));
+    }
+
+    @Test
+    public void configAndFusionDefaultsMatchSpec() {
+        assertEquals(80.0, Config.DEFAULT_SMOOTHING, 1e-9);
+        assertEquals(50.0, Config.DEFAULT_STABILITY, 1e-9);
+        assertEquals(75, Config.DEFAULT_OUTPUT_HZ);
+        assertEquals(Config.MIN_OUTPUT_HZ, Config.clampOutputHz(1));
+        assertEquals(Config.MAX_OUTPUT_HZ, Config.clampOutputHz(500));
+        assertEquals(75, Config.clampOutputHz(75));
+
+        Fusion fusion = new Fusion();
+        assertEquals(80.0, fusion.getSmoothing(), 1e-9);
+        assertEquals(50.0, fusion.getStability(), 1e-9);
+    }
+
+    @Test
+    public void fusionCompassEmitsVote1AndVote2Alerts() {
+        Fusion fusion = new Fusion();
+        fusion.setTiltCorrection(false);
+        fusion.setCompassAssist(true);
+        assertEquals(0, fusion.consumeVoteAlert());
+
+        // Settle initial compass ring buffer and anchor while stationary (yaw = 0, heading = 100)
+        for (int i = 0; i < 120; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+            fusion.setCompass(100.0);
+        }
+        assertEquals(0, fusion.consumeVoteAlert());
+
+        // Vote 1: integrate gyro yaw ~+20 deg (negative Z rad/s), settle with heading 120 deg
+        double stepRad = Math.toRadians(20.0) / 20.0;
+        for (int i = 0; i < 20; i++) {
+            fusion.update(0.0, 0.0, -stepRad / 0.02, 0.02, null);
+        }
+        for (int i = 0; i < 120; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+            fusion.setCompass(120.0);
+        }
+        assertEquals(1, fusion.consumeVoteAlert());
+        assertEquals(0, fusion.consumeVoteAlert());
+
+        // Vote 2: integrate gyro yaw another ~+20 deg, settle with heading 140 deg
+        for (int i = 0; i < 20; i++) {
+            fusion.update(0.0, 0.0, -stepRad / 0.02, 0.02, null);
+        }
+        for (int i = 0; i < 120; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+            fusion.setCompass(140.0);
+        }
+        assertEquals(2, fusion.consumeVoteAlert());
+        assertEquals(0, fusion.consumeVoteAlert());
+        assertEquals("ok", fusion.getCompassState());
     }
 }
