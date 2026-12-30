@@ -161,7 +161,7 @@ Haptic feedback communicates calibration progress:
 | Destination IP | `192.168.15.3` | PC address for UDP transmission. |
 | UDP Port | `4242` | OpenTrack listening port. |
 | Smoothing | `80` | Controls output smoothness and responsiveness. |
-| Stability | `I forgot...` | Reduces unwanted micro-movements. |
+| Stability | `50` | Reduces unwanted micro-movements. |
 | Volume Recenter | `true` | Enables volume button shortcuts. |
 | Adaptive Colors | `true` | Dynamically adapts HUD colors to the background. |
 | Tilt Correction | `true` | Helps stabilize pitch and roll. |
@@ -210,4 +210,4 @@ Northstar includes several personalization options:
 ---
 
 **Northstar**  
-*I found the name cool because of the Polaris star*
+*I found the name cool because of the Polaris star, which serves as an artificial cardinal point... and because I've been kind of obsessed with stars and clouds lately.*
