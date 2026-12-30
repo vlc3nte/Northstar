@@ -1,9 +1,20 @@
-# Northstar
-### Android Head Tracker for DCS / OpenTrack
+<p align="center">
+  <img src="logo.png" alt="Northstar Logo" width="420" />
+</p>
 
-Northstar is a high-performance Android head tracking application designed for flight simulation. Built with responsiveness, precision, and reliability in mind, it transforms your Android device into a wireless 6-DOF head tracker for **DCS World**, **OpenTrack**, and other compatible simulators.
+---
+
+### Android Head Tracker for OpenTrack
+
+Northstar is a high-performance Android head tracking application designed for flight simulation. Built with responsiveness, precision, and reliability in mind, it transforms your Android device into a wireless 3-DOF head tracker for **OpenTrack** and compatible simulators.
 
 Designed to take advantage of modern smartphone sensors, Northstar delivers high-frequency motion tracking with minimal latency over your local Wi-Fi network.
+
+---
+
+## Usage of AI transparency
+
+The entire current Java version is vibecoded, because it is a **port** from the Lua prototype on **Solar 2D**. I grew up learning Lua, and when I searched an engine to test and create this app, it was the first thing that caught my mind. All the code on the multiple private Solar 2D prototypes were made by me, except most of the Fusion code, as I suck with quaternion math and calculating multiple numbers and variables packed at once, those were made with **Claude**. The GUI which I kept in the port was made by Chat GPT, because Solar 2D natively did not feature an interface creator, but the backend was mine. After another 1 hour of research I figured out I could leave the 90hz cap mark if I got access to the HIGH_SAMPLING_RATE_SENSORS permission on Android, which makes this app able to reach the 400hz polling rate, and make the feature that enables foreground service, but those were only available on Kotlin/Java. I spent hours and hours trying to make a plugin that works, but failed miserably, then I decided to port the entire thing to Android Studio, which featured the Antigravity agent, it did the port for me as I have literally no experience with Java (learning it now so I can maintain this app without asking the AI for every quirky thing). After that the only thing changed was some of the Fusion logic and the UI animation of the calibrating text.
 
 ---
 
@@ -20,7 +31,7 @@ https://www.virustotal.com/gui/file/b0cb68d4c78e8c97fc02e41005f17564903912fbf73f
 ## Features
 
 - **High-frequency motion tracking:** Supports gyroscope sampling rates of up to approximately **400–420 Hz** on compatible devices.
-- **6-DOF tracking:** Provides yaw, pitch, roll, and optional positional tracking.
+- **3-DOF tracking:** Provides yaw, pitch and roll.
 - **Advanced sensor fusion:** Combines motion sensors to deliver stable and responsive head tracking.
 - **Wireless UDP streaming:** Transmits tracking data directly to OpenTrack over your local network.
 - **Background tracking:** Keep tracking active with the display turned off using `LOCK SENSOR`.
@@ -168,7 +179,7 @@ Northstar is designed to take advantage of the sensor capabilities of modern And
 | Default UDP transmission | 75 Hz |
 | UDP protocol | OpenTrack compatible |
 | Network | Local Wi-Fi |
-| Tracking | 6-DOF capable |
+| Tracking | 3-DOF capable |
 
 <sub>Actual performance depends on device hardware, Android version, sensor capabilities, and network conditions.</sub>
 
@@ -200,5 +211,3 @@ Northstar includes several personalization options:
 
 **Northstar**  
 *I found the name cool because of the Polaris star*
-
-(To clarify, yes it was vibecoded to an extent, Claude helped me in the original quaternion logic on the first version on Solar 2D, then Antigravity ported it to java as I have no experience with it.)

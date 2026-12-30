@@ -77,10 +77,6 @@ public class MainActivity extends AppCompatActivity {
         public void run() {
             if (!resumed || trackingService == null || dashboard == null) return;
 
-            if (trackingService.consumeCompassResetAlert()) {
-                trackingService.vibrateShort();
-            }
-
             trackingService.copyLatestPose(uiPose);
             double hz = trackingService.sampleGyroHz();
             dashboard.update(uiPose, trackingService.isSensorSeen(), hz);
@@ -106,7 +102,7 @@ public class MainActivity extends AppCompatActivity {
 
             if (!trackingService.hasGyroscope() && !gyroAlertShown) {
                 gyroAlertShown = true;
-                showAlert("Northstar", "This device does not provide a gyroscope.");
+                showAlert("Northstar", "I'm sorry, but this device does not provide a gyroscope :(");
             }
 
             if (resumed) {
@@ -182,7 +178,8 @@ public class MainActivity extends AppCompatActivity {
         settings = new SettingsOverlay(
                 this, config, theme, service.getFusion(),
                 service::applyNetwork,
-                service::applyCompass
+                service::applyCompass,
+                service::applyOutputHz
         );
 
         root.addView(dashboard, new FrameLayout.LayoutParams(

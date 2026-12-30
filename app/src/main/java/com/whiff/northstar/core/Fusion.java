@@ -22,6 +22,7 @@ public final class Fusion {
     private static final boolean DEBUG = false;
 
     public static final double DEFAULT_SMOOTHING = 80.0;
+    public static final double DEFAULT_STABILITY = 50.0;
 
     public interface CalibrationCallback {
         void onDone(boolean ok, double biasX, double biasY, double biasZ);
@@ -101,8 +102,8 @@ public final class Fusion {
     // Filter state
     private double smoothPct = DEFAULT_SMOOTHING;
     private double smoothing = 30.0 - DEFAULT_SMOOTHING * 0.28;
-    private double stabPct = 0.0;
-    private double stabMin = 1.0;
+    private double stabPct = DEFAULT_STABILITY;
+    private double stabMin = Math.pow(STAB_MIN, DEFAULT_STABILITY / 100.0);
     private double speed = 0.0;
 
     // Pose state
@@ -166,6 +167,7 @@ public final class Fusion {
     private boolean magLearned = false;
     private double magSign = 1.0;
     private int magVotes = 0;
+    private int voteAlert = 0;
     private boolean hasLastVoteY = false;
     private double lastVoteY = 0.0;
     private double magFaultT = 0.0;
@@ -310,6 +312,7 @@ public final class Fusion {
         magLearned = false;
         magSign = 1.0;
         magVotes = 0;
+        voteAlert = 0;
         hasLastVoteY = false;
         magFaultT = 0.0;
         if (notify) {
@@ -324,6 +327,19 @@ public final class Fusion {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Returns the registered compass vote count (1 or 2) since the last poll,
+     * or 0 if no new vote has been recorded.
+     */
+    public synchronized int consumeVoteAlert() {
+        if (voteAlert != 0) {
+            int v = voteAlert;
+            voteAlert = 0;
+            return v;
+        }
+        return 0;
     }
 
     public synchronized void setCompassAssist(boolean on) {
@@ -437,6 +453,10 @@ public final class Fusion {
             if (passYaw && passHdg && passRatio && passDist) {
                 int deltaVote = (ratio > 0.0) ? 1 : -1;
                 magVotes += deltaVote;
+                int absVotes = Math.abs(magVotes);
+                if (absVotes == 1 || absVotes == 2) {
+                    voteAlert = absVotes;
+                }
                 lastVoteY = y;
                 hasLastVoteY = true;
                 logCompass(String.format("VOTE %+d -> votes=%d/%d dy=%.1f dh=%.1f ratio=%.2f y=%.1f",

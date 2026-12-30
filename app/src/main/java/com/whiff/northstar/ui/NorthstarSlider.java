@@ -35,6 +35,8 @@ public final class NorthstarSlider extends View {
     private final float knobStrokePx;
     private final float horizontalPadPx;
 
+    private final double minValue;
+    private final double maxValue;
     private double value;
     private ValueListener onChange;
     private ValueListener onRelease;
@@ -42,8 +44,15 @@ public final class NorthstarSlider extends View {
 
     public NorthstarSlider(Context context, Theme theme, double initial,
                            ValueListener onChange, ValueListener onRelease) {
+        this(context, theme, 0.0, 100.0, initial, onChange, onRelease);
+    }
+
+    public NorthstarSlider(Context context, Theme theme, double min, double max, double initial,
+                           ValueListener onChange, ValueListener onRelease) {
         super(context);
         this.theme = theme;
+        this.minValue = min;
+        this.maxValue = max > min ? max : min + 1.0;
         this.value = clamp(initial);
         this.onChange = onChange;
         this.onRelease = onRelease;
@@ -68,9 +77,10 @@ public final class NorthstarSlider extends View {
         theme.bind(themeListener);
     }
 
-    private static double clamp(double v) {
-        if (v < 0.0) return 0.0;
-        return Math.min(v, 100.0);
+    private double clamp(double v) {
+        if (!Double.isFinite(v)) return minValue;
+        if (v < minValue) return minValue;
+        return Math.min(v, maxValue);
     }
 
     public void recolor() {
@@ -96,7 +106,8 @@ public final class NorthstarSlider extends View {
         float left = horizontalPadPx;
         float right = w - horizontalPadPx;
         float span = Math.max(1f, right - left);
-        float knobX = left + (float) (span * (value / 100.0));
+        double fraction = (value - minValue) / (maxValue - minValue);
+        float knobX = left + (float) (span * fraction);
 
         trackRect.set(left, cy - trackHeightPx * 0.5f, right, cy + trackHeightPx * 0.5f);
         canvas.drawRoundRect(trackRect, trackRadiusPx, trackRadiusPx, trackPaint);
@@ -111,7 +122,7 @@ public final class NorthstarSlider extends View {
     private double valueFromX(float x) {
         float left = horizontalPadPx;
         float span = Math.max(1f, getWidth() - 2f * horizontalPadPx);
-        return clamp((x - left) / span * 100.0);
+        return clamp(minValue + (x - left) / span * (maxValue - minValue));
     }
 
     @SuppressLint("ClickableViewAccessibility")

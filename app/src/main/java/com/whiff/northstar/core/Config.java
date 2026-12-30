@@ -21,6 +21,7 @@ public final class Config {
     public static final String KEY_PORT = "port";
     public static final String KEY_SMOOTHING = "smoothing";
     public static final String KEY_STABILITY = "stability";
+    public static final String KEY_OUTPUT_HZ = "outputHz";
     public static final String KEY_VOLUME_RECENTER = "volumeRecenter";
     public static final String KEY_ADAPTIVE_COLORS = "adaptiveColors";
     public static final String KEY_TILT_CORRECTION = "tiltCorrection";
@@ -29,12 +30,19 @@ public final class Config {
     public static final String KEY_BIAS_Y = "biasY";
     public static final String KEY_BIAS_Z = "biasZ";
 
+    public static final double DEFAULT_SMOOTHING = 80.0;
+    public static final double DEFAULT_STABILITY = 50.0;
+    public static final int DEFAULT_OUTPUT_HZ = 75;
+    public static final int MIN_OUTPUT_HZ = 10;
+    public static final int MAX_OUTPUT_HZ = 200;
+
     private final File file;
 
-    private String ip = "192.168.15.3";
-    private int port = 4242;
-    private double smoothing = 79.0;
-    private double stability = 0.0;
+    private String ip = "";
+    private int port = 0;
+    private double smoothing = DEFAULT_SMOOTHING;
+    private double stability = DEFAULT_STABILITY;
+    private int outputHz = DEFAULT_OUTPUT_HZ;
     private boolean volumeRecenter = true;
     private boolean adaptiveColors = true;
     private boolean tiltCorrection = true;
@@ -70,6 +78,9 @@ public final class Config {
             if (obj.has(KEY_STABILITY) && obj.opt(KEY_STABILITY) instanceof Number) {
                 stability = obj.getDouble(KEY_STABILITY);
             }
+            if (obj.has(KEY_OUTPUT_HZ) && obj.opt(KEY_OUTPUT_HZ) instanceof Number) {
+                outputHz = clampOutputHz(obj.getInt(KEY_OUTPUT_HZ));
+            }
             if (obj.has(KEY_VOLUME_RECENTER) && obj.opt(KEY_VOLUME_RECENTER) instanceof Boolean) {
                 volumeRecenter = obj.getBoolean(KEY_VOLUME_RECENTER);
             }
@@ -103,6 +114,7 @@ public final class Config {
             obj.put(KEY_PORT, port);
             obj.put(KEY_SMOOTHING, smoothing);
             obj.put(KEY_STABILITY, stability);
+            obj.put(KEY_OUTPUT_HZ, outputHz);
             obj.put(KEY_VOLUME_RECENTER, volumeRecenter);
             obj.put(KEY_ADAPTIVE_COLORS, adaptiveColors);
             obj.put(KEY_TILT_CORRECTION, tiltCorrection);
@@ -133,6 +145,14 @@ public final class Config {
 
     public synchronized double getStability() { return stability; }
     public synchronized void setStability(double stability) { this.stability = stability; }
+
+    public synchronized int getOutputHz() { return outputHz; }
+    public synchronized void setOutputHz(int outputHz) { this.outputHz = clampOutputHz(outputHz); }
+
+    public static int clampOutputHz(int hz) {
+        if (hz < MIN_OUTPUT_HZ) return MIN_OUTPUT_HZ;
+        return Math.min(hz, MAX_OUTPUT_HZ);
+    }
 
     public synchronized boolean isVolumeRecenter() { return volumeRecenter; }
     public synchronized void setVolumeRecenter(boolean volumeRecenter) { this.volumeRecenter = volumeRecenter; }
