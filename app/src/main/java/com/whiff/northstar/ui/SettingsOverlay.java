@@ -504,7 +504,12 @@ public final class SettingsOverlay extends FrameLayout {
 
         et.setOnFocusChangeListener((v, hasFocus) -> {
             if (!hasFocus) {
-                commitNetworkFields();
+                et.post(() -> {
+                    if ((ipField == null || !ipField.hasFocus()) &&
+                        (portField == null || !portField.hasFocus())) {
+                        commitNetworkFields();
+                    }
+                });
             }
         });
         return et;
