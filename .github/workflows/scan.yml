@@ -12,8 +12,9 @@ jobs:
   scan-and-update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
+          # A release event checks out the tag (detached HEAD), which can't be pushed
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Download release APK
@@ -36,6 +37,7 @@ jobs:
           FILE_SIZE=$(stat -c%s "$APK_FILE")
           SHA256=$(sha256sum "$APK_FILE" | awk '{print $1}')
 
+          # Files over 32 MB need a special upload URL
           if [ "$FILE_SIZE" -gt 33554432 ]; then
             UPLOAD_URL=$(curl --fail -sS \
               --url "https://www.virustotal.com/api/v3/files/upload_url" \
