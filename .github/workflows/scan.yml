@@ -63,10 +63,10 @@ jobs:
       - name: Commit README
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "Northstar"
+          git config user.email "375860014+Northstar-Bot@users.noreply.github.com"
           git add README.md
           if ! git diff --staged --quiet; then
-            git commit -m "docs: update VirusTotal link"
+            git commit -m "Updated the virus scan link ;)"
             git push
           fi
