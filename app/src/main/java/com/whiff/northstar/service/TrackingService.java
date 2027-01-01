@@ -35,6 +35,7 @@ import com.whiff.northstar.core.Fusion;
 import com.whiff.northstar.core.Network;
 import com.whiff.northstar.core.Tracking;
 
+import java.io.File;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -115,7 +116,20 @@ public class TrackingService extends Service implements SensorEventListener {
         super.onCreate();
 
         config = new Config(this);
+        File configFile = new File(getFilesDir(), Config.FILE_NAME);
+        boolean isFirstRun = !configFile.exists();
         config.load();
+        if (isFirstRun) {
+            config.setSmoothing(80.0);
+            config.setStability(60.0);
+            config.setPredictionMs(15.0);
+            config.setOutputHz(120);
+            config.setVolumeRecenter(true);
+            config.setAdaptiveColors(true);
+            config.setTiltCorrection(true);
+            config.setCompassAssist(false);
+            config.save();
+        }
         destinationIp = config.getIp();
         destinationPort = config.getPort();
         setSendIntervalFromHz(config.getOutputHz());
@@ -123,6 +137,7 @@ public class TrackingService extends Service implements SensorEventListener {
         fusion = new Fusion();
         fusion.setSmoothing(config.getSmoothing());
         fusion.setStability(config.getStability());
+        fusion.setPredictionMs(config.getPredictionMs());
         fusion.setBias(config.getBiasX(), config.getBiasY(), config.getBiasZ());
         fusion.setTiltCorrection(config.isTiltCorrection());
         fusion.setCompassAssist(config.isCompassAssist());
@@ -302,6 +317,10 @@ public class TrackingService extends Service implements SensorEventListener {
         setSendIntervalFromHz(hz);
     }
 
+    public void applyPrediction(double ms) {
+        fusion.setPredictionMs(ms);
+    }
+
     public void applyNetwork(String ip, int port) {
         destinationIp = ip != null ? ip : "";
         destinationPort = port;
@@ -474,6 +493,7 @@ public class TrackingService extends Service implements SensorEventListener {
             gyroCount.incrementAndGet();
 
             long ts = event.timestamp;
+            if (lastGyroNs != 0L && ts <= lastGyroNs) return;
             double dt;
             if (lastGyroNs == 0L) {
                 lastGyroNs = ts;
@@ -529,7 +549,7 @@ public class TrackingService extends Service implements SensorEventListener {
                     r = latestPose.roll;
                 }
                 if (Math.abs(p) < 15.0 && Math.abs(r) < 15.0) {
-                    fusion.setCompass(headingDeg);
+                    fusion.setCompass(headingDeg, lastMag[0], lastMag[1], lastMag[2]);
                 }
 
                 int vote = fusion.consumeVoteAlert();

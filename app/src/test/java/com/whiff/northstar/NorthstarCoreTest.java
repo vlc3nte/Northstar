@@ -180,28 +180,155 @@ public class NorthstarCoreTest {
         }
         assertEquals(0, fusion.consumeVoteAlert());
 
-        // Vote 1: integrate gyro yaw ~+20 deg (negative Z rad/s), settle with heading 120 deg
-        double stepRad = Math.toRadians(20.0) / 20.0;
+        // Vote 1: integrate gyro yaw ~-15 deg (negative), settle with heading 115 deg
+        double stepNeg = -Math.toRadians(15.0) / 20.0;
         for (int i = 0; i < 20; i++) {
-            fusion.update(0.0, 0.0, -stepRad / 0.02, 0.02, null);
+            fusion.update(0.0, 0.0, stepNeg / 0.02, 0.02, null);
         }
         for (int i = 0; i < 120; i++) {
             fusion.update(0.0, 0.0, 0.0, 0.05, null);
-            fusion.setCompass(120.0);
+            fusion.setCompass(115.0);
         }
         assertEquals(1, fusion.consumeVoteAlert());
         assertEquals(0, fusion.consumeVoteAlert());
 
-        // Vote 2: integrate gyro yaw another ~+20 deg, settle with heading 140 deg
-        for (int i = 0; i < 20; i++) {
-            fusion.update(0.0, 0.0, -stepRad / 0.02, 0.02, null);
+        // Vote 2: integrate gyro yaw ~+30 deg (moving from -15 to +15, so dy = +15), settle with heading 85 deg
+        double stepPos = Math.toRadians(30.0) / 40.0;
+        for (int i = 0; i < 40; i++) {
+            fusion.update(0.0, 0.0, stepPos / 0.02, 0.02, null);
         }
         for (int i = 0; i < 120; i++) {
             fusion.update(0.0, 0.0, 0.0, 0.05, null);
-            fusion.setCompass(140.0);
+            fusion.setCompass(85.0);
         }
         assertEquals(2, fusion.consumeVoteAlert());
         assertEquals(0, fusion.consumeVoteAlert());
+        assertEquals("ok", fusion.getCompassState());
+    }
+
+    @Test
+    public void fusionMotionPredictionExtrapolatesYawForward() {
+        Fusion f0 = new Fusion();
+        f0.setTiltCorrection(false);
+        f0.setSmoothing(0.0);
+        f0.setStability(0.0);
+        f0.setPredictionMs(0.0);
+
+        Fusion fPred = new Fusion();
+        fPred.setTiltCorrection(false);
+        fPred.setSmoothing(0.0);
+        fPred.setStability(0.0);
+        fPred.setPredictionMs(20.0); // 20 ms prediction lookahead
+
+        Fusion.Orientation out0 = new Fusion.Orientation();
+        Fusion.Orientation outPred = new Fusion.Orientation();
+
+        double dt = 1.0 / 400.0;
+        // Turn at 1 rad/s around Z axis for 0.5 s (~28.6 deg/s)
+        for (int i = 0; i < 200; i++) {
+            f0.update(0.0, 0.0, 1.0, dt, out0);
+            fPred.update(0.0, 0.0, 1.0, dt, outPred);
+        }
+
+        // With 20 ms lookahead at 1 rad/s (~57.3 deg/s), yaw should be ~1.14 deg further ahead (more negative since yaw is inverted)
+        assertTrue(outPred.yaw < out0.yaw - 0.3);
+
+        // When motion stops, prediction should gracefully settle back to zero lookahead
+        for (int i = 0; i < 200; i++) {
+            f0.update(0.0, 0.0, 0.0, dt, out0);
+            fPred.update(0.0, 0.0, 0.0, dt, outPred);
+        }
+        assertEquals(out0.yaw, outPred.yaw, 0.2);
+    }
+
+    @Test
+    public void fusionRejectsMagneticInterferenceWithHysteresis() {
+        Fusion fusion = new Fusion();
+        fusion.setTiltCorrection(false);
+        fusion.setCompassAssist(true);
+
+        // Establish baseline mag vector (50 uT magnitude: 30, 40, 0)
+        fusion.setMag(30.0, 40.0, 0.0);
+
+        // Verify baseline is frozen (does not drift when other samples arrive)
+        fusion.setMag(33.0, 44.0, 0.0); // magnitude 55 uT
+
+        // 12% diff (magnitude 56 uT -> 12% diff) when OK should NOT trigger rejection
+        assertFalse(fusion.isMagInterfered(33.6, 44.8, 0.0));
+
+        // 18% diff (magnitude 59 uT -> 18% diff) triggers rejection
+        assertTrue(fusion.isMagInterfered(35.4, 47.2, 0.0));
+
+        // Once rejected, 12% diff (magnitude 56 uT) should STILL stay rejected (hysteresis hold above 10%)
+        assertTrue(fusion.isMagInterfered(33.6, 44.8, 0.0));
+
+        // When diff drops below 10% (magnitude 53 uT -> 6% diff), it recovers to OK
+        assertFalse(fusion.isMagInterfered(31.8, 42.4, 0.0));
+    }
+
+    @Test
+    public void presetModelAndSummaryFormat() {
+        com.whiff.northstar.core.Preset p = new com.whiff.northstar.core.Preset(
+                "COCKPIT", 80.0, 60.0, 15.0, 120, true, true, true, false
+        );
+        assertEquals("COCKPIT", p.name);
+        assertEquals("SMOOTH 80%  •  STAB 60%  •  PRED 15ms  •  120Hz", p.getSummary());
+
+        com.whiff.northstar.core.Preset copy = p.copy();
+        assertEquals("COCKPIT", copy.name);
+        assertEquals(80.0, copy.smoothing, 1e-9);
+        assertEquals(60.0, copy.stability, 1e-9);
+        assertEquals(15.0, copy.predictionMs, 1e-9);
+        assertEquals(120, copy.outputHz);
+        assertTrue(copy.volumeRecenter);
+        assertTrue(copy.adaptiveColors);
+        assertTrue(copy.tiltCorrection);
+        assertFalse(copy.compassAssist);
+    }
+
+    @Test
+    public void presetNameSanitizationAndSafeguards() {
+        assertEquals("TEST", com.whiff.northstar.core.PresetManager.sanitizeName("  TEST \n\r "));
+        assertEquals("SHORT_NAME", com.whiff.northstar.core.PresetManager.sanitizeName("SHORT_NAME"));
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 30; i++) sb.append("A");
+        assertEquals(24, com.whiff.northstar.core.PresetManager.sanitizeName(sb.toString()).length());
+    }
+
+    @Test
+    public void fusionCompassInvertedSignLearning() {
+        Fusion fusion = new Fusion();
+        fusion.setTiltCorrection(false);
+        fusion.setCompassAssist(true);
+
+        // 1. Settle initial compass ring buffer and anchor while stationary (yaw = 0, heading = 100)
+        for (int i = 0; i < 120; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+            fusion.setCompass(100.0);
+        }
+        assertEquals("learning", fusion.getCompassState());
+
+        // 2. Turn left (negative sensor yaw dy = -15 deg), magnetic heading rises (inverted: d = +15 deg) -> vote 1 (-1)
+        double stepNeg = -Math.toRadians(15.0) / 20.0;
+        for (int i = 0; i < 20; i++) {
+            fusion.update(0.0, 0.0, stepNeg / 0.02, 0.02, null);
+        }
+        for (int i = 0; i < 120; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+            fusion.setCompass(115.0); // heading increased when yaw decreased (ratio = -1)
+        }
+        assertEquals(1, fusion.consumeVoteAlert());
+
+        // 3. Turn right (positive sensor yaw dy = +15 deg), magnetic heading drops (inverted: d = -15 deg) -> vote 2 (-1)
+        double stepPos = Math.toRadians(30.0) / 40.0;
+        for (int i = 0; i < 40; i++) {
+            fusion.update(0.0, 0.0, stepPos / 0.02, 0.02, null);
+        }
+        for (int i = 0; i < 120; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+            fusion.setCompass(85.0); // heading decreased when yaw increased (ratio = -1)
+        }
+        assertEquals(2, fusion.consumeVoteAlert());
         assertEquals("ok", fusion.getCompassState());
     }
 }

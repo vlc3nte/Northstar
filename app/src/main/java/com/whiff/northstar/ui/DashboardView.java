@@ -7,7 +7,11 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.os.SystemClock;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -39,7 +43,6 @@ public final class DashboardView extends FrameLayout {
         void onLockChanged(boolean locked);
     }
 
-    private static final float SHADE_ALPHA = 0.30f;
     private static final long TEXT_INTERVAL_MS = 100L;
 
     private final Theme theme;
@@ -57,11 +60,20 @@ public final class DashboardView extends FrameLayout {
     private final TextView sensorStatus;
     private final TextView calibratingText;
     private final TextView compassDebugText;
+    private final TextView compassInstructionText;
+    private final LinearLayout compassTelemetryContainer;
+    private final TextView compassTelemetryLeft;
+    private final FrameLayout vContainer;
+    private final TextView vTextViewOld;
+    private final TextView vTextViewNew;
+    private final TextView compassTelemetryRight;
+    private int lastSeenVote = -999;
     private final NorthstarButton lockBtn;
     private final float unitScale;
 
     private boolean locked = false;
     private Boolean sensorState = null;
+    private double lastGyroHz = -1.0;
     private boolean wasCalibrating = false;
     private float calProgress = 0f;
     private Anim.Tween calTween;
@@ -86,29 +98,6 @@ public final class DashboardView extends FrameLayout {
         float hPx = context.getResources().getDisplayMetrics().heightPixels;
         float d = Math.min(wPx / 390f, hPx / 844f);
         this.unitScale = d;
-
-        // 1. Background image (edge-to-edge)
-        Bitmap bgBitmap = Backgrounds.loadRandom(context);
-        if (bgBitmap != null) {
-            ImageView bg = new ImageView(context);
-            bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            bg.setImageBitmap(bgBitmap);
-            addView(bg, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
-        } else {
-            setBackgroundColor(Color.rgb(6, 14, 19));
-        }
-
-        // 2. Dark shade veil (edge-to-edge)
-        View shade = new View(context);
-        shade.setBackgroundColor(Color.argb(
-                Math.round(SHADE_ALPHA * 255f),
-                Math.round(0.005f * 255f),
-                Math.round(0.018f * 255f),
-                Math.round(0.028f * 255f)
-        ));
-        addView(shade, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 3. UI container (fades in once background color is sampled)
         uiContainer = new FrameLayout(context);
@@ -200,32 +189,94 @@ public final class DashboardView extends FrameLayout {
         sensorLp.topMargin = Math.round(32f * d);
         centerCol.addView(sensorStatus, sensorLp);
 
-        FrameLayout statusStack = new FrameLayout(context);
-        centerCol.addView(statusStack, new LinearLayout.LayoutParams(
+        LinearLayout statusStack = new LinearLayout(context);
+        statusStack.setOrientation(LinearLayout.VERTICAL);
+        statusStack.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams stackLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
+        );
+        stackLp.topMargin = Math.round(4f * d);
+        centerCol.addView(statusStack, stackLp);
 
         calibratingText = makeText(context, "CALIBRATING.", 8.5f * d, Theme.toColor(theme.accent));
         calibratingText.setSingleLine(true);
         calibratingText.setAlpha(0f);
         calibratingText.setVisibility(GONE);
-        LayoutParams calLp = new LayoutParams(
+        LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL
+                ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        calLp.topMargin = Math.round(6f * d);
+        calLp.topMargin = Math.round(4f * d);
         statusStack.addView(calibratingText, calLp);
 
         compassDebugText = makeText(context, "COMPASS  /  OFF", 8f * d, Theme.toColor(theme.muted));
-        FrameLayout.LayoutParams compassFrameLp = new LayoutParams(
+        compassDebugText.setSingleLine(true);
+        compassDebugText.setTranslationX(-4.5f * d);
+        LinearLayout.LayoutParams compassLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL
+                ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        compassFrameLp.topMargin = Math.round(6f * d);
-        statusStack.addView(compassDebugText, compassFrameLp);
+        compassLp.topMargin = Math.round(4f * d);
+        statusStack.addView(compassDebugText, compassLp);
+
+        compassInstructionText = makeText(context, "LOOK STRAIGHT AT MONITOR, THEN LEFT & RIGHT (PAUSE 1.5S EACH)", 7.5f * d, Theme.toColor(theme.muted));
+        compassInstructionText.setSingleLine(true);
+        compassInstructionText.setAlpha(0.85f);
+        compassInstructionText.setVisibility(GONE);
+        LinearLayout.LayoutParams instructLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        instructLp.topMargin = Math.round(5f * d);
+        statusStack.addView(compassInstructionText, instructLp);
+
+        compassTelemetryContainer = new LinearLayout(context);
+        compassTelemetryContainer.setOrientation(LinearLayout.HORIZONTAL);
+        compassTelemetryContainer.setGravity(Gravity.CENTER);
+        compassTelemetryContainer.setVisibility(GONE);
+
+        float telemSize = 7.5f * d;
+        int muColor = Theme.toColor(theme.muted);
+
+        compassTelemetryLeft = makeText(context, "S: 0.0s   V: ", telemSize, muColor);
+        compassTelemetryLeft.setTypeface(Typeface.MONOSPACE);
+        compassTelemetryLeft.setSingleLine(true);
+        compassTelemetryLeft.setAlpha(0.8f);
+
+        vContainer = new FrameLayout(context);
+        vContainer.setClipChildren(true);
+        int digitWidth = Math.round(14f * d);
+
+        vTextViewOld = makeText(context, "0", telemSize, muColor);
+        vTextViewOld.setTypeface(Typeface.MONOSPACE);
+        vTextViewOld.setSingleLine(true);
+        vTextViewOld.setAlpha(0f);
+        vTextViewOld.setVisibility(GONE);
+
+        vTextViewNew = makeText(context, "0", telemSize, muColor);
+        vTextViewNew.setTypeface(Typeface.MONOSPACE);
+        vTextViewNew.setSingleLine(true);
+        vTextViewNew.setAlpha(0.8f);
+
+        vContainer.addView(vTextViewOld, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        vContainer.addView(vTextViewNew, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        compassTelemetryRight = makeText(context, "   dY: +0°   dX: +0°", telemSize, muColor);
+        compassTelemetryRight.setTypeface(Typeface.MONOSPACE);
+        compassTelemetryRight.setSingleLine(true);
+        compassTelemetryRight.setAlpha(0.8f);
+
+        compassTelemetryContainer.addView(compassTelemetryLeft);
+        compassTelemetryContainer.addView(vContainer, new LinearLayout.LayoutParams(digitWidth, ViewGroup.LayoutParams.WRAP_CONTENT));
+        compassTelemetryContainer.addView(compassTelemetryRight);
+
+        LinearLayout.LayoutParams telemLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        telemLp.topMargin = Math.round(3f * d);
+        statusStack.addView(compassTelemetryContainer, telemLp);
 
         // Lock Sensor button at bottom
         lockBtn = new NorthstarButton(
@@ -253,13 +304,6 @@ public final class DashboardView extends FrameLayout {
         themeListener = this::applyTheme;
         theme.bind(themeListener);
 
-        // Sample average background RGB immediately and reveal smoothly.
-        if (bgBitmap != null) {
-            float[] avg = Backgrounds.sampleAverageRgb(bgBitmap);
-            if (avg != null) {
-                theme.tintFromBackground(avg[0], avg[1], avg[2], 0L);
-            }
-        }
         postDelayed(this::reveal, 60L);
     }
 
@@ -305,18 +349,37 @@ public final class DashboardView extends FrameLayout {
         pitchLabel.setTextColor(mu);
         rollLabel.setTextColor(mu);
         calibratingText.setTextColor(ac);
-        compassDebugText.setTextColor(mu);
+        compassInstructionText.setTextColor(mu);
+        compassTelemetryLeft.setTextColor(mu);
+        compassTelemetryRight.setTextColor(mu);
+        vTextViewOld.setTextColor(mu);
+        vTextViewNew.setTextColor(mu);
         if (Boolean.TRUE.equals(sensorState)) {
             sensorStatus.setTextColor(ac);
         } else {
             sensorStatus.setTextColor(mu);
         }
+        if (fusion != null) {
+            String cs = fusion.getCompassState();
+            String displayState = "ok".equalsIgnoreCase(cs) || "active".equalsIgnoreCase(cs) || "ready".equalsIgnoreCase(cs) ? "ACTIVE" : cs.toUpperCase(Locale.US);
+            String fullText = "COMPASS  /  " + displayState;
+            compassDebugText.setText(fullText);
+            if ("ok".equalsIgnoreCase(cs) || "active".equalsIgnoreCase(cs) || "ready".equalsIgnoreCase(cs)) {
+                compassDebugText.setTextColor(ac);
+            } else if ("interference".equalsIgnoreCase(cs) || "no signal".equalsIgnoreCase(cs)) {
+                compassDebugText.setTextColor(Theme.toColor(Theme.RED));
+            } else {
+                compassDebugText.setTextColor(mu);
+            }
+            shownCompass = fullText;
+        }
         scopeView.invalidate();
     }
 
-    private void applySensorStyle() {
+    private void applySensorStyle(double gyroHz) {
         if (Boolean.TRUE.equals(sensorState)) {
-            sensorStatus.setText("GYROSCOPE  /  ACTIVE");
+            String hzStr = gyroHz > 0.0 ? String.format(Locale.US, "  (%d Hz)", Math.round(gyroHz)) : "";
+            sensorStatus.setText("GYROSCOPE  /  ACTIVE" + hzStr);
             sensorStatus.setTextColor(Theme.toColor(theme.accent, 1.0f));
         } else {
             sensorStatus.setText("GYROSCOPE  /  WAITING");
@@ -345,7 +408,6 @@ public final class DashboardView extends FrameLayout {
             calTween = Anim.run(260L, Anim.OUT_CUBIC, e -> {
                 calProgress = start + (target - start) * e;
                 calibratingText.setAlpha(calProgress);
-                compassDebugText.setTranslationY(calProgress * 18f * unitScale);
             }, () -> {
                 calTween = null;
                 if (!wasCalibrating) {
@@ -384,36 +446,101 @@ public final class DashboardView extends FrameLayout {
             }
 
             String cs = fusion.getCompassState();
-            StringBuilder sb = new StringBuilder();
-            sb.append("COMPASS  /  ").append(cs.toUpperCase(Locale.US));
-            if (!"off".equals(cs)) {
-                Fusion.CompassDebug dbg = fusion.getCompassDebug();
-                String hStr;
-                if (dbg.hasHeading) {
-                    double hNorm = (dbg.heading + 360.0) % 360.0;
-                    hStr = String.format(Locale.US, "%.0f°", hNorm);
+            int muColor = Theme.toColor(theme.muted, 1.0f);
+            int acColor = Theme.toColor(theme.accent, 1.0f);
+
+            String displayState = "ok".equalsIgnoreCase(cs) || "active".equalsIgnoreCase(cs) || "ready".equalsIgnoreCase(cs) ? "ACTIVE" : cs.toUpperCase(Locale.US);
+            String fullText = "COMPASS  /  " + displayState;
+
+            if (!fullText.equals(shownCompass)) {
+                compassDebugText.setText(fullText);
+                if ("ok".equalsIgnoreCase(cs) || "active".equalsIgnoreCase(cs) || "ready".equalsIgnoreCase(cs)) {
+                    compassDebugText.setTextColor(acColor);
+                } else if ("interference".equalsIgnoreCase(cs) || "no signal".equalsIgnoreCase(cs)) {
+                    compassDebugText.setTextColor(Theme.toColor(Theme.RED));
                 } else {
-                    hStr = "---";
+                    compassDebugText.setTextColor(muColor);
                 }
-                sb.append(String.format(Locale.US,
-                        "  H:%s S:%.1fs V:%d dY:%.0f dH:%.0f",
-                        hStr, dbg.stillTime, dbg.votes, dbg.dy, dbg.dh));
+                shownCompass = fullText;
             }
-            if (gyroHz > 0.0) {
-                sb.append(String.format(Locale.US, "  (%.0fHz)", gyroHz));
-            }
-            String sc = sb.toString();
-            if (!sc.equals(shownCompass)) {
-                compassDebugText.setText(sc);
-                shownCompass = sc;
+
+            if ("learning".equalsIgnoreCase(cs)) {
+                if (compassInstructionText.getVisibility() != VISIBLE) {
+                    compassInstructionText.setVisibility(VISIBLE);
+                    compassInstructionText.setText("LOOK STRAIGHT AT MONITOR, THEN LEFT & RIGHT (PAUSE 1.5S EACH)");
+                }
+                if (compassTelemetryContainer.getVisibility() != VISIBLE) {
+                    compassTelemetryContainer.setVisibility(VISIBLE);
+                }
+                Fusion.CompassDebug dbg = fusion.getCompassDebug();
+                String leftTelem = String.format(Locale.US, "S: %.1fs   V: ", dbg.stillTime);
+                compassTelemetryLeft.setText(leftTelem);
+
+                int newVote = dbg.votes;
+                if (lastSeenVote == -999) {
+                    lastSeenVote = newVote;
+                    vTextViewNew.setText(String.valueOf(newVote));
+                    vTextViewNew.setTranslationY(0f);
+                    vTextViewNew.setAlpha(0.8f);
+                    vTextViewOld.setVisibility(GONE);
+                } else if (newVote != lastSeenVote) {
+                    int oldV = lastSeenVote;
+                    lastSeenVote = newVote;
+
+                    vTextViewOld.setText(String.valueOf(oldV));
+                    vTextViewOld.setTranslationY(0f);
+                    vTextViewOld.setAlpha(0.8f);
+                    vTextViewOld.setVisibility(VISIBLE);
+
+                    vTextViewNew.setText(String.valueOf(newVote));
+                    float h = vContainer.getHeight();
+                    if (h == 0) h = vTextViewNew.getMeasuredHeight() > 0 ? vTextViewNew.getMeasuredHeight() : Math.round(14f * unitScale);
+
+                    vTextViewNew.setTranslationY(-h);
+                    vTextViewNew.setAlpha(0f);
+                    vTextViewNew.setVisibility(VISIBLE);
+
+                    vTextViewNew.animate().cancel();
+                    vTextViewOld.animate().cancel();
+
+                    android.view.animation.DecelerateInterpolator interpolator = new android.view.animation.DecelerateInterpolator(1.5f);
+
+                    vTextViewNew.animate()
+                            .translationY(0f)
+                            .alpha(0.8f)
+                            .setDuration(180L)
+                            .setInterpolator(interpolator)
+                            .start();
+
+                    vTextViewOld.animate()
+                            .translationY(h)
+                            .alpha(0f)
+                            .setDuration(180L)
+                            .setInterpolator(interpolator)
+                            .withEndAction(() -> vTextViewOld.setVisibility(GONE))
+                            .start();
+                }
+
+                String rightTelem = String.format(Locale.US, "   dY: %+.0f°   dX: %+.0f°", dbg.dy, dbg.dh);
+                compassTelemetryRight.setText(rightTelem);
+            } else {
+                if (compassInstructionText.getVisibility() != GONE) {
+                    compassInstructionText.setVisibility(GONE);
+                    lastSeenVote = -999;
+                }
+                if (compassTelemetryContainer.getVisibility() != GONE) {
+                    compassTelemetryContainer.setVisibility(GONE);
+                    lastSeenVote = -999;
+                }
             }
         }
 
         scopeView.setPose(yaw, pitch, roll);
 
-        if (sensorState == null || sensorOk != sensorState) {
+        if (sensorState == null || sensorOk != sensorState || Math.abs(gyroHz - lastGyroHz) >= 1.0) {
             sensorState = sensorOk;
-            applySensorStyle();
+            lastGyroHz = gyroHz;
+            applySensorStyle(gyroHz);
         }
     }
 

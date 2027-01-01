@@ -48,13 +48,15 @@ public final class SettingsOverlay extends FrameLayout {
         void onOutputHzChange(int hz);
     }
 
+    public interface PredictionChangeListener {
+        void onPredictionChange(double ms);
+    }
+
     private static final float SLIDE_DP = 22f;
     private static final int HINT_COLOR = Color.argb(120, 185, 190, 198);
     private static final String IP_HINT = "Insert IP address";
     private static final String PORT_HINT = "Insert UDP port";
     private static final String CAL_HINT = "Keep the phone still for 2 seconds to calibrate";
-    private static final String COMPASS_LEARN_HINT =
-            "COMPASS  /  LEARNING  /  LOOK LEFT AND RIGHT, PAUSE 3 S EACH";
 
     private final Config config;
     private final Theme theme;
@@ -62,6 +64,7 @@ public final class SettingsOverlay extends FrameLayout {
     private final NetworkChangeListener onNetworkChange;
     private final CompassChangeListener onCompassChange;
     private final OutputHzChangeListener onOutputHzChange;
+    private final PredictionChangeListener onPredictionChange;
 
     private final float density;
     private final float slidePx;
@@ -82,6 +85,10 @@ public final class SettingsOverlay extends FrameLayout {
     private final TextView stabValue;
     private final NorthstarSlider stabSlider;
 
+    private final TextView predLabel;
+    private final TextView predValue;
+    private final NorthstarSlider predSlider;
+
     private final TextView hzLabel;
     private final TextView hzValue;
     private final NorthstarSlider hzSlider;
@@ -98,13 +105,18 @@ public final class SettingsOverlay extends FrameLayout {
 
     private boolean open = false;
     private Anim.Tween tween;
+    private final Runnable onOpenPresets;
+    private final Runnable onClose;
     private final Runnable themeListener;
 
     @SuppressLint("ClickableViewAccessibility")
     public SettingsOverlay(Context context, Config config, Theme theme, Fusion fusion,
                            NetworkChangeListener onNetworkChange,
                            CompassChangeListener onCompassChange,
-                           OutputHzChangeListener onOutputHzChange) {
+                           OutputHzChangeListener onOutputHzChange,
+                           PredictionChangeListener onPredictionChange,
+                           Runnable onOpenPresets,
+                           Runnable onClose) {
         super(context);
         this.config = config;
         this.theme = theme;
@@ -112,6 +124,9 @@ public final class SettingsOverlay extends FrameLayout {
         this.onNetworkChange = onNetworkChange;
         this.onCompassChange = onCompassChange;
         this.onOutputHzChange = onOutputHzChange;
+        this.onPredictionChange = onPredictionChange;
+        this.onOpenPresets = onOpenPresets;
+        this.onClose = onClose;
         float wPx = context.getResources().getDisplayMetrics().widthPixels;
         float hPx = context.getResources().getDisplayMetrics().heightPixels;
         this.density = Math.min(wPx / 390f, hPx / 844f);
@@ -121,19 +136,17 @@ public final class SettingsOverlay extends FrameLayout {
         setVisibility(GONE);
         setAlpha(0f);
 
-        // Dark backdrop that blocks touches and hides the keyboard
-        setBackgroundColor(Color.argb(
-                Math.round(0.92f * 255f),
-                Math.round(0.005f * 255f),
-                Math.round(0.018f * 255f),
-                Math.round(0.028f * 255f)
-        ));
+        // Transparent backdrop so main wallpaper is static and visible
+        setBackgroundColor(Color.TRANSPARENT);
         setClickable(true);
         setFocusable(true);
         setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 hideKeyboard();
                 commitNetworkFields();
+                if (this.onClose != null) {
+                    this.onClose.run();
+                }
             }
             return true;
         });
@@ -155,12 +168,12 @@ public final class SettingsOverlay extends FrameLayout {
 
         LinearLayout outer = new LinearLayout(context);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setGravity(Gravity.CENTER_HORIZONTAL);
+        outer.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         int padH = dp(24);
-        outer.setPadding(padH, dp(36), padH, dp(40));
+        outer.setPadding(padH, 0, padH, dp(24));
         scroll.addView(outer, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
         int widthPx = context.getResources().getDisplayMetrics().widthPixels;
@@ -174,15 +187,20 @@ public final class SettingsOverlay extends FrameLayout {
         ));
 
         // Title
-        TextView title = makeText(context, "S E T T I N G S", 17f, Theme.toColor(Theme.WHITE));
+        TextView title = makeText(context, "S E T T I N G S", 16f, Theme.toColor(Theme.WHITE));
         title.setAlpha(0.94f);
-        panel.addView(title);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        titleLp.topMargin = dp(62);
+        panel.addView(title, titleLp);
 
         // IP & Port row
         LinearLayout netLabels = new LinearLayout(context);
         netLabels.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams netLabelsLp = matchWrap();
-        netLabelsLp.topMargin = dp(28);
+        netLabelsLp.topMargin = dp(16);
         panel.addView(netLabels, netLabelsLp);
 
         int gap = dp(12);
@@ -205,16 +223,16 @@ public final class SettingsOverlay extends FrameLayout {
         LinearLayout fieldsRow = new LinearLayout(context);
         fieldsRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams fieldsRowLp = matchWrap();
-        fieldsRowLp.topMargin = dp(8);
+        fieldsRowLp.topMargin = dp(6);
         panel.addView(fieldsRow, fieldsRowLp);
 
         ipBg = makeFieldBackground();
         ipField = makeEditText(context, IP_HINT, false, ipBg);
-        fieldsRow.addView(ipField, new LinearLayout.LayoutParams(ipW, dp(42)));
+        fieldsRow.addView(ipField, new LinearLayout.LayoutParams(ipW, dp(38)));
 
         portBg = makeFieldBackground();
         portField = makeEditText(context, PORT_HINT, true, portBg);
-        LinearLayout.LayoutParams portFieldLp = new LinearLayout.LayoutParams(portW, dp(42));
+        LinearLayout.LayoutParams portFieldLp = new LinearLayout.LayoutParams(portW, dp(38));
         portFieldLp.leftMargin = gap;
         fieldsRow.addView(portField, portFieldLp);
 
@@ -222,7 +240,7 @@ public final class SettingsOverlay extends FrameLayout {
         LinearLayout smoothHeader = new LinearLayout(context);
         smoothHeader.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams smoothHeaderLp = matchWrap();
-        smoothHeaderLp.topMargin = dp(26);
+        smoothHeaderLp.topMargin = dp(28);
         panel.addView(smoothHeader, smoothHeaderLp);
 
         smoothLabel = makeText(context, "SMOOTHING", 11f, Theme.toColor(theme.muted));
@@ -245,7 +263,7 @@ public final class SettingsOverlay extends FrameLayout {
                 }
         );
         LinearLayout.LayoutParams sliderLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)
         );
         panel.addView(smoothSlider, sliderLp);
 
@@ -253,7 +271,7 @@ public final class SettingsOverlay extends FrameLayout {
         LinearLayout stabHeader = new LinearLayout(context);
         stabHeader.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams stabHeaderLp = matchWrap();
-        stabHeaderLp.topMargin = dp(12);
+        stabHeaderLp.topMargin = dp(18);
         panel.addView(stabHeader, stabHeaderLp);
 
         stabLabel = makeText(context, "STABILITY", 11f, Theme.toColor(theme.muted));
@@ -276,14 +294,52 @@ public final class SettingsOverlay extends FrameLayout {
                 }
         );
         panel.addView(stabSlider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)
+        ));
+
+        // Prediction slider
+        LinearLayout predHeader = new LinearLayout(context);
+        predHeader.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams predHeaderLp = matchWrap();
+        predHeaderLp.topMargin = dp(18);
+        panel.addView(predHeader, predHeaderLp);
+
+        predLabel = makeText(context, "PREDICTION", 11f, Theme.toColor(theme.muted));
+        predLabel.setGravity(Gravity.START);
+        predHeader.addView(predLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        predValue = makeText(context, Math.round(config.getPredictionMs()) + " ms", 11f, Theme.toColor(Theme.WHITE));
+        predValue.setGravity(Gravity.END);
+        predHeader.addView(predValue, wrapWrap());
+
+        predSlider = new NorthstarSlider(
+                context, theme, Config.MIN_PREDICTION_MS, Config.MAX_PREDICTION_MS, Config.DEFAULT_PREDICTION_MS,
+                v -> {
+                    double ms = Config.clampPredictionMs(v);
+                    predValue.setText(String.format(Locale.US, "%d ms", Math.round(ms)));
+                    fusion.setPredictionMs(ms);
+                    if (this.onPredictionChange != null) {
+                        this.onPredictionChange.onPredictionChange(ms);
+                    }
+                },
+                v -> {
+                    double ms = Config.clampPredictionMs(v);
+                    config.setPredictionMs(ms);
+                    config.save();
+                    if (this.onPredictionChange != null) {
+                        this.onPredictionChange.onPredictionChange(ms);
+                    }
+                }
+        );
+        panel.addView(predSlider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)
         ));
 
         // Output rate (Hz) slider
         LinearLayout hzHeader = new LinearLayout(context);
         hzHeader.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams hzHeaderLp = matchWrap();
-        hzHeaderLp.topMargin = dp(12);
+        hzHeaderLp.topMargin = dp(18);
         panel.addView(hzHeader, hzHeaderLp);
 
         hzLabel = makeText(context, "OUTPUT RATE", 11f, Theme.toColor(theme.muted));
@@ -313,30 +369,36 @@ public final class SettingsOverlay extends FrameLayout {
                 }
         );
         panel.addView(hzSlider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)
         ));
 
         hintText = makeText(context,
                 "Stability slows tiny movements. Fast turns stay instant.",
                 9f, Theme.toColor(theme.muted));
         LinearLayout.LayoutParams hintLp = matchWrap();
-        hintLp.topMargin = dp(4);
+        hintLp.topMargin = dp(16);
         panel.addView(hintText, hintLp);
 
-        int bh = dp(40);
-        int bgap = dp(10);
+        int bh = dp(38);
+        int tBtnW = (panelWidth - dp(8)) / 2;
 
-        // Toggle buttons
-        volumeBtn = new NorthstarButton(context, theme, "VOLUME RECENTER", 14f, 13f,
+        // Toggle buttons in 2x2 grid
+        LinearLayout toggleRow1 = new LinearLayout(context);
+        toggleRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tr1Lp = matchWrap();
+        tr1Lp.topMargin = dp(16);
+        panel.addView(toggleRow1, tr1Lp);
+
+        volumeBtn = new NorthstarButton(context, theme, "VOLUME RECENTER", 12f, 10f,
                 theme.fillOff, theme.accent, null);
         volumeBtn.setOnTap(() -> {
             config.setVolumeRecenter(!config.isVolumeRecenter());
             config.save();
             refreshVolume(240L);
         });
-        panel.addView(volumeBtn, buttonLp(bh, dp(22)));
+        toggleRow1.addView(volumeBtn, new LinearLayout.LayoutParams(tBtnW, bh));
 
-        adaptiveBtn = new NorthstarButton(context, theme, "ADAPTIVE COLORS", 14f, 13f,
+        adaptiveBtn = new NorthstarButton(context, theme, "ADAPTIVE COLORS", 12f, 10f,
                 theme.fillOff, theme.accent, null);
         adaptiveBtn.setOnTap(() -> {
             boolean on = !config.isAdaptiveColors();
@@ -345,9 +407,17 @@ public final class SettingsOverlay extends FrameLayout {
             theme.setAdaptive(on, 500L);
             refreshAdaptive(240L);
         });
-        panel.addView(adaptiveBtn, buttonLp(bh, bgap));
+        LinearLayout.LayoutParams adaptiveLp = new LinearLayout.LayoutParams(tBtnW, bh);
+        adaptiveLp.leftMargin = dp(8);
+        toggleRow1.addView(adaptiveBtn, adaptiveLp);
 
-        tiltBtn = new NorthstarButton(context, theme, "TILT CORRECTION", 14f, 13f,
+        LinearLayout toggleRow2 = new LinearLayout(context);
+        toggleRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tr2Lp = matchWrap();
+        tr2Lp.topMargin = dp(14);
+        panel.addView(toggleRow2, tr2Lp);
+
+        tiltBtn = new NorthstarButton(context, theme, "TILT CORRECTION", 12f, 10f,
                 theme.fillOff, theme.accent, null);
         tiltBtn.setOnTap(() -> {
             boolean on = !config.isTiltCorrection();
@@ -356,9 +426,9 @@ public final class SettingsOverlay extends FrameLayout {
             fusion.setTiltCorrection(on);
             refreshTilt(240L);
         });
-        panel.addView(tiltBtn, buttonLp(bh, bgap));
+        toggleRow2.addView(tiltBtn, new LinearLayout.LayoutParams(tBtnW, bh));
 
-        compassBtn = new NorthstarButton(context, theme, "COMPASS ASSIST", 14f, 13f,
+        compassBtn = new NorthstarButton(context, theme, "COMPASS ASSIST", 12f, 10f,
                 theme.fillOff, theme.accent, null);
         compassBtn.setOnTap(() -> {
             boolean on = !config.isCompassAssist();
@@ -367,17 +437,24 @@ public final class SettingsOverlay extends FrameLayout {
             fusion.setCompassAssist(on);
             if (onCompassChange != null) onCompassChange.onCompassChange(on);
             refreshCompass(240L);
-            if (on) {
-                setStatus(COMPASS_LEARN_HINT, theme.muted);
-            } else {
-                setStatus(CAL_HINT, theme.muted);
+            setStatus(CAL_HINT, theme.muted);
+        });
+        LinearLayout.LayoutParams compassLp = new LinearLayout.LayoutParams(tBtnW, bh);
+        compassLp.leftMargin = dp(8);
+        toggleRow2.addView(compassBtn, compassLp);
+
+        // Presets button (placed directly above Calibrate Gyro)
+        NorthstarButton presetsBtn = new NorthstarButton(context, theme, "PRESETS",
+                12f, 11f, theme.fillOff, theme.accent, () -> {
+            if (onOpenPresets != null) {
+                onOpenPresets.run();
             }
         });
-        panel.addView(compassBtn, buttonLp(bh, bgap));
+        panel.addView(presetsBtn, buttonLp(bh, dp(22)));
 
         // Calibrate button
         NorthstarButton calibrateBtn = new NorthstarButton(context, theme, "CALIBRATE GYRO",
-                14f, 13f, theme.fillOff, theme.accent, () -> {
+                12f, 11f, theme.fillOff, theme.accent, () -> {
             if (fusion.isCalibrating()) return;
             setStatus("CALIBRATING  /  KEEP STILL", theme.accent);
             fusion.startCalibration(2.0, (ok, bx, by, bz) -> post(() -> {
@@ -390,9 +467,9 @@ public final class SettingsOverlay extends FrameLayout {
                 setStatus("CALIBRATION DONE", theme.accent);
             }));
         });
-        panel.addView(calibrateBtn, buttonLp(bh, bgap));
+        panel.addView(calibrateBtn, buttonLp(bh, dp(12)));
 
-        // Status text
+        // Status text (centered vertically between CALIBRATE GYRO and CLOSE)
         statusText = makeText(context, CAL_HINT, 9f, Theme.toColor(theme.muted));
         LinearLayout.LayoutParams statusLp = matchWrap();
         statusLp.topMargin = dp(18);
@@ -400,9 +477,11 @@ public final class SettingsOverlay extends FrameLayout {
 
         // Close button
         NorthstarButton closeBtn = new NorthstarButton(context, theme, "CLOSE",
-                18f, 13f, theme.fillOff, theme.accent, this::hide);
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(230), dp(50));
-        closeLp.topMargin = dp(34);
+                16f, 12f, theme.fillOff, theme.accent, () -> {
+            if (onClose != null) onClose.run();
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(220), dp(46));
+        closeLp.topMargin = dp(18);
         panel.addView(closeBtn, closeLp);
 
         themeListener = this::applyTheme;
@@ -609,6 +688,7 @@ public final class SettingsOverlay extends FrameLayout {
         portLabel.setTextColor(mu);
         smoothLabel.setTextColor(mu);
         stabLabel.setTextColor(mu);
+        predLabel.setTextColor(mu);
         hzLabel.setTextColor(mu);
         hintText.setTextColor(mu);
 
@@ -621,6 +701,7 @@ public final class SettingsOverlay extends FrameLayout {
 
         smoothSlider.recolor();
         stabSlider.recolor();
+        predSlider.recolor();
         hzSlider.recolor();
         statusText.setTextColor(Theme.toColor(statusColor, 1.0f));
     }
@@ -630,26 +711,10 @@ public final class SettingsOverlay extends FrameLayout {
             setStatus("TILT CORRECTION OFF  /  SENSOR MISMATCH", Theme.RED);
             return;
         }
-        if (config.isCompassAssist()) {
-            String cs = fusion.getCompassState();
-            if ("no signal".equals(cs)) {
-                setStatus("COMPASS  /  NO SIGNAL", Theme.RED);
-                return;
-            } else if ("learning".equals(cs)) {
-                setStatus(COMPASS_LEARN_HINT, theme.muted);
-                return;
-            } else if ("ok".equals(cs)) {
-                setStatus("COMPASS  /  ACTIVE", theme.accent);
-                return;
-            }
-        }
         setStatus(CAL_HINT, theme.muted);
     }
 
-    public void show() {
-        if (open) return;
-        open = true;
-
+    public void updateUIFromConfig() {
         double pct = config.getSmoothing();
         smoothSlider.setValue(pct);
         smoothValue.setText(String.format(Locale.US, "%d%%", Math.round(pct)));
@@ -658,28 +723,34 @@ public final class SettingsOverlay extends FrameLayout {
         stabSlider.setValue(stab);
         stabValue.setText(String.format(Locale.US, "%d%%", Math.round(stab)));
 
+        double pred = config.getPredictionMs();
+        predSlider.setValue(pred);
+        predValue.setText(String.format(Locale.US, "%d ms", Math.round(pred)));
+
         int hz = config.getOutputHz();
         hzSlider.setValue(hz);
         hzValue.setText(String.format(Locale.US, "%d Hz", hz));
 
-        ipField.setText(config.getIp());
-        portField.setText(config.getPort() > 0 ? String.valueOf(config.getPort()) : "");
         refreshVolume(0L);
         refreshAdaptive(0L);
         refreshTilt(0L);
         refreshCompass(0L);
+    }
+
+    public void show() {
+        if (open) return;
+        open = true;
+
+        updateUIFromConfig();
+
+        ipField.setText(config.getIp());
+        portField.setText(config.getPort() > 0 ? String.valueOf(config.getPort()) : "");
         openingStatus();
 
         setVisibility(VISIBLE);
+        setAlpha(1f);
+        panelWrapper.setTranslationY(0f);
         bringToFront();
-
-        if (tween != null) Anim.cancel(tween);
-        final float a0 = getAlpha();
-        final float y0 = panelWrapper.getTranslationY();
-        tween = Anim.run(280L, Anim.OUT_CUBIC, e -> {
-            setAlpha(a0 + (1f - a0) * e);
-            panelWrapper.setTranslationY(y0 + (0f - y0) * e);
-        }, () -> tween = null);
     }
 
     public void hide() {
@@ -688,21 +759,8 @@ public final class SettingsOverlay extends FrameLayout {
 
         hideKeyboard();
         commitNetworkFields();
-
-        if (tween != null) Anim.cancel(tween);
-        final float a0 = getAlpha();
-        final float y0 = panelWrapper.getTranslationY();
-        tween = Anim.run(220L, Anim.IN_CUBIC, e -> {
-            setAlpha(a0 * (1f - e));
-            panelWrapper.setTranslationY(y0 + (slidePx - y0) * e);
-        }, () -> {
-            tween = null;
-            if (!open) {
-                setVisibility(GONE);
-                setAlpha(0f);
-                panelWrapper.setTranslationY(slidePx);
-            }
-        });
+        setVisibility(GONE);
+        setTranslationX(0f);
     }
 
     public boolean isOpen() {

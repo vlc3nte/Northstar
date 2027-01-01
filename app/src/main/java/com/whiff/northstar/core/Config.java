@@ -26,12 +26,16 @@ public final class Config {
     public static final String KEY_ADAPTIVE_COLORS = "adaptiveColors";
     public static final String KEY_TILT_CORRECTION = "tiltCorrection";
     public static final String KEY_COMPASS_ASSIST = "compassAssist";
+    public static final String KEY_PREDICTION_MS = "predictionMs";
     public static final String KEY_BIAS_X = "biasX";
     public static final String KEY_BIAS_Y = "biasY";
     public static final String KEY_BIAS_Z = "biasZ";
 
     public static final double DEFAULT_SMOOTHING = 80.0;
     public static final double DEFAULT_STABILITY = 50.0;
+    public static final double DEFAULT_PREDICTION_MS = 15.0;
+    public static final double MIN_PREDICTION_MS = 0.0;
+    public static final double MAX_PREDICTION_MS = 30.0;
     public static final int DEFAULT_OUTPUT_HZ = 75;
     public static final int MIN_OUTPUT_HZ = 10;
     public static final int MAX_OUTPUT_HZ = 200;
@@ -42,6 +46,7 @@ public final class Config {
     private int port = 0;
     private double smoothing = DEFAULT_SMOOTHING;
     private double stability = DEFAULT_STABILITY;
+    private double predictionMs = DEFAULT_PREDICTION_MS;
     private int outputHz = DEFAULT_OUTPUT_HZ;
     private boolean volumeRecenter = true;
     private boolean adaptiveColors = true;
@@ -56,7 +61,10 @@ public final class Config {
     }
 
     public synchronized void load() {
-        if (!file.exists()) return;
+        if (!file.exists()) {
+            save();
+            return;
+        }
         try (FileInputStream fis = new FileInputStream(file)) {
             byte[] buf = new byte[(int) file.length()];
             int read = 0;
@@ -77,6 +85,9 @@ public final class Config {
             }
             if (obj.has(KEY_STABILITY) && obj.opt(KEY_STABILITY) instanceof Number) {
                 stability = obj.getDouble(KEY_STABILITY);
+            }
+            if (obj.has(KEY_PREDICTION_MS) && obj.opt(KEY_PREDICTION_MS) instanceof Number) {
+                predictionMs = clampPredictionMs(obj.getDouble(KEY_PREDICTION_MS));
             }
             if (obj.has(KEY_OUTPUT_HZ) && obj.opt(KEY_OUTPUT_HZ) instanceof Number) {
                 outputHz = clampOutputHz(obj.getInt(KEY_OUTPUT_HZ));
@@ -114,6 +125,7 @@ public final class Config {
             obj.put(KEY_PORT, port);
             obj.put(KEY_SMOOTHING, smoothing);
             obj.put(KEY_STABILITY, stability);
+            obj.put(KEY_PREDICTION_MS, predictionMs);
             obj.put(KEY_OUTPUT_HZ, outputHz);
             obj.put(KEY_VOLUME_RECENTER, volumeRecenter);
             obj.put(KEY_ADAPTIVE_COLORS, adaptiveColors);
@@ -124,9 +136,19 @@ public final class Config {
             obj.put(KEY_BIAS_Z, biasZ);
 
             byte[] bytes = obj.toString().getBytes(StandardCharsets.UTF_8);
-            try (FileOutputStream fos = new FileOutputStream(file)) {
+            File dir = file.getParentFile();
+            File tmp = File.createTempFile("config", ".tmp", dir);
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
                 fos.write(bytes);
                 fos.flush();
+                fos.getFD().sync();
+            }
+            if (!tmp.renameTo(file)) {
+                try (FileOutputStream fos = new FileOutputStream(file)) {
+                    fos.write(bytes);
+                    fos.flush();
+                }
+                tmp.delete();
             }
             return true;
         } catch (Exception e) {
@@ -145,6 +167,14 @@ public final class Config {
 
     public synchronized double getStability() { return stability; }
     public synchronized void setStability(double stability) { this.stability = stability; }
+
+    public synchronized double getPredictionMs() { return predictionMs; }
+    public synchronized void setPredictionMs(double ms) { this.predictionMs = clampPredictionMs(ms); }
+
+    public static double clampPredictionMs(double ms) {
+        if (!Double.isFinite(ms) || ms < MIN_PREDICTION_MS) return MIN_PREDICTION_MS;
+        return Math.min(ms, MAX_PREDICTION_MS);
+    }
 
     public synchronized int getOutputHz() { return outputHz; }
     public synchronized void setOutputHz(int outputHz) { this.outputHz = clampOutputHz(outputHz); }
