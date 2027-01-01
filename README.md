@@ -24,7 +24,7 @@ Download the latest signed APK from the **[Releases](../../releases)** page.
 
 ## VirusTotal scan
 
-https://www.virustotal.com/gui/file/e0171e8de5bc2772365134a1bf713ab067486c182c5fdd7d56e8aa64e5f08871
+https://www.virustotal.com/gui/file/c4e6c21eb945c3b7fd78ee2711cfaff5bbdc08501ca450231a82e8f98cf58b0f
 
 ---
 
