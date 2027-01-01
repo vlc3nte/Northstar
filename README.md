@@ -1,6 +1,6 @@
-\<p align="center">
-  \<img src="logo.png" alt="Northstar Logo" width="420" />
-\</p>
+<p align="center">
+  <img src="logo.png" alt="Northstar Logo" width="420" />
+</p>
 
 ---
 
