@@ -247,11 +247,19 @@ public class NorthstarCoreTest {
         fusion.setTiltCorrection(false);
         fusion.setCompassAssist(true);
 
-        // Establish baseline mag vector (50 uT magnitude: 30, 40, 0)
-        fusion.setMag(30.0, 40.0, 0.0);
+        // Hold still long enough for varLP to settle and stillTime >= 0.5s
+        for (int i = 0; i < 40; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+        }
 
-        // Verify baseline is frozen (does not drift when other samples arrive)
-        fusion.setMag(33.0, 44.0, 0.0); // magnitude 55 uT
+        // Before 30 samples are collected, interference must NOT trigger
+        for (int i = 0; i < 29; i++) {
+            fusion.setMag(30.0, 40.0, 0.0); // 50 uT
+        }
+        assertFalse(fusion.isMagInterfered(90.0, 120.0, 0.0)); // 150 uT still allowed while averaging
+
+        // 30th sample completes the average baseline (50 uT)
+        fusion.setMag(30.0, 40.0, 0.0);
 
         // 12% diff (magnitude 56 uT -> 12% diff) when OK should NOT trigger rejection
         assertFalse(fusion.isMagInterfered(33.6, 44.8, 0.0));
@@ -264,6 +272,41 @@ public class NorthstarCoreTest {
 
         // When diff drops below 10% (magnitude 53 uT -> 6% diff), it recovers to OK
         assertFalse(fusion.isMagInterfered(31.8, 42.4, 0.0));
+    }
+
+    @Test
+    public void fusionRecenterResetsAndReaveragesMagBaseline() {
+        Fusion fusion = new Fusion();
+        fusion.setTiltCorrection(false);
+        fusion.setCompassAssist(true);
+
+        // Hold still long enough for varLP to settle and stillTime >= 0.5s
+        for (int i = 0; i < 40; i++) {
+            fusion.update(0.0, 0.0, 0.0, 0.05, null);
+        }
+
+        // Lock initial baseline at 50 uT (30 samples)
+        for (int i = 0; i < 30; i++) {
+            fusion.setMag(30.0, 40.0, 0.0);
+        }
+        // 80 uT is strongly rejected against 50 uT baseline (60% diff)
+        assertTrue(fusion.isMagInterfered(48.0, 64.0, 0.0));
+
+        // Recenter clears the old baseline so a new headset field can be learned without interference lockout
+        fusion.recenter();
+        assertFalse(fusion.isMagInterfered(48.0, 64.0, 0.0));
+
+        // Average 15 samples at 60 uT + 15 samples at 100 uT -> expected baseline = 80 uT
+        for (int i = 0; i < 15; i++) {
+            fusion.setMag(36.0, 48.0, 0.0); // 60 uT
+        }
+        for (int i = 0; i < 15; i++) {
+            fusion.setMag(60.0, 80.0, 0.0); // 100 uT
+        }
+
+        // 80 uT is OK; 96 uT (20% above 80 uT) is rejected
+        assertFalse(fusion.isMagInterfered(48.0, 64.0, 0.0));
+        assertTrue(fusion.isMagInterfered(57.6, 76.8, 0.0));
     }
 
     @Test

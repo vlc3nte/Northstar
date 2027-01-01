@@ -99,6 +99,8 @@ public final class Fusion {
     private static final int MAG_VOTES_REQ = 2;
     private static final int MAG_RING_SIZE = 12;
     private static final double MAG_NO_SIGNAL_SEC = 6.0;
+    private static final int MAG_BASELINE_SAMPLES = 30;
+    private static final double MAG_BASELINE_STILL_TIME = 0.5;
     // ======================================================================
 
     // Filter state
@@ -185,6 +187,8 @@ public final class Fusion {
     private String lastStateLog = "";
     private double lastGateStamp = Double.NEGATIVE_INFINITY;
     private double baselineMag = 0.0;
+    private double baselineSum = 0.0;
+    private int baselineSamples = 0;
     private boolean hasBaselineMag = false;
     private boolean lastMagRejected = false;
     private double rejectedSince = 0.0;
@@ -370,17 +374,23 @@ public final class Fusion {
         return 0;
     }
 
+    private void resetMagBaseline() {
+        baselineMag = 0.0;
+        baselineSum = 0.0;
+        baselineSamples = 0;
+        hasBaselineMag = false;
+        lastMagRejected = false;
+        rejectedSince = 0.0;
+        lastMagLogClock = -999.0;
+    }
+
     public synchronized void setCompassAssist(boolean on) {
         if (on && !magOn) {
             resetCompassLearning(false);
             hasMagFast = false;
             hasMagLastClock = false;
             magSeenClock = Double.NEGATIVE_INFINITY;
-            baselineMag = 0.0;
-            hasBaselineMag = false;
-            lastMagRejected = false;
-            rejectedSince = 0.0;
-            lastMagLogClock = -999.0;
+            resetMagBaseline();
             logCompass("assist ON");
         } else if (!on && magOn) {
             logCompass("assist OFF");
@@ -419,11 +429,16 @@ public final class Fusion {
         if (!Double.isFinite(mx) || !Double.isFinite(my) || !Double.isFinite(mz)) return;
         double mag = Math.sqrt(mx * mx + my * my + mz * mz);
         if (mag < 1e-6) return;
-        if (!hasBaselineMag) {
-            baselineMag = mag;
-            hasBaselineMag = true;
-            if (DEBUG) {
-                logDebug(String.format(Locale.US, "Mag baseline locked: %.2f uT", baselineMag));
+        if (!hasBaselineMag && baselineSamples < MAG_BASELINE_SAMPLES && stillTime >= MAG_BASELINE_STILL_TIME) {
+            baselineSum += mag;
+            baselineSamples++;
+            if (baselineSamples >= MAG_BASELINE_SAMPLES) {
+                baselineMag = baselineSum / baselineSamples;
+                hasBaselineMag = true;
+                if (DEBUG) {
+                    logDebug(String.format(Locale.US, "Mag baseline locked (%d samples): %.2f uT",
+                            baselineSamples, baselineMag));
+                }
             }
         }
     }
@@ -457,6 +472,7 @@ public final class Fusion {
             }
         } else {
             rejectedSince = 0.0;
+            baselineMag += (currentMag - baselineMag) * 0.002;
         }
 
         if (rejected != lastMagRejected || (rejected && (clock - lastMagLogClock >= 1.0))) {
@@ -508,12 +524,22 @@ public final class Fusion {
         }
         magFast = wrap180(magFast + wrap180(h - magFast) * (1.0 - Math.exp(-ds / 0.25)));
 
-        double oldest = magRing[magRi];
-        boolean full = magRingN >= MAG_RING_SIZE;
-        double ringSpan = full ? Math.abs(wrap180(magFast - oldest)) : 999.0;
         magRing[magRi] = magFast;
         magRi = (magRi + 1) % MAG_RING_SIZE;
         if (magRingN < MAG_RING_SIZE) magRingN++;
+
+        boolean full = magRingN >= MAG_RING_SIZE;
+        double ringSpan = 999.0;
+        if (full) {
+            double minD = 0.0;
+            double maxD = 0.0;
+            for (int i = 0; i < MAG_RING_SIZE; i++) {
+                double delta = wrap180(magRing[i] - magFast);
+                if (delta < minD) minD = delta;
+                if (delta > maxD) maxD = delta;
+            }
+            ringSpan = maxD - minD;
+        }
 
         boolean stable = full && (ringSpan < MAG_STABLE_DEG);
 
@@ -530,11 +556,11 @@ public final class Fusion {
         double y = lastYawRaw;
 
         if (!hasAnchor) {
-            anchorH = h;
+            anchorH = magFast;
             anchorY = y;
             hasAnchor = true;
             if (magLearned) {
-                magCenter = wrap180(h - magSign * y);
+                magCenter = wrap180(magFast - magSign * y);
                 hasCenter = true;
             }
             logCompass(String.format("ANCHOR SET anchorH=%.1f anchorY=%.1f still=%.2f span=%.2f",
@@ -543,7 +569,7 @@ public final class Fusion {
         }
 
         if (!magLearned) {
-            double d = wrap180(h - anchorH);
+            double d = wrap180(magFast - anchorH);
             double dy = wrap180(y - anchorY);
             double ratio = (Math.abs(dy) > 1e-6) ? (d / dy) : 0.0;
             double ar = Math.abs(ratio);
@@ -603,7 +629,7 @@ public final class Fusion {
             hasCenter = true;
         }
 
-        double e = wrap180(magSign * wrap180(h - magCenter) - y);
+        double e = wrap180(magSign * wrap180(magFast - magCenter) - y);
 
         if (Math.abs(e) > MAG_FAULT_DEG) {
             magFaultT += ds;
@@ -619,10 +645,10 @@ public final class Fusion {
 
         magFaultT = Math.max(0.0, magFaultT - ds);
 
-        if (Math.abs(e) < MAG_DEADBAND_DEG) {
+        if (Math.abs(e) <= MAG_DEADBAND_DEG) {
             pendingErr = 0.0;
         } else {
-            pendingErr = e;
+            pendingErr = Math.signum(e) * (Math.abs(e) - MAG_DEADBAND_DEG);
         }
     }
 
@@ -874,8 +900,12 @@ public final class Fusion {
         double rawPitch = aTmp[1];
         double rawRoll = aTmp[2];
 
+        if (stillTime < MAG_STILL_TIME) {
+            pendingErr = 0.0;
+        }
+
         boolean compassActive = magOn && magLearned && hasCenter;
-        if (compassActive && Math.abs(pendingErr) >= MAG_DEADBAND_DEG) {
+        if (compassActive && Math.abs(pendingErr) > 0.0) {
             double step = pendingErr * (1.0 - Math.exp(-dt / MAG_TAU));
             double maxStep = MAG_ECC_MAX_DPS * dt;
             if (step > maxStep) step = maxStep;
@@ -883,7 +913,7 @@ public final class Fusion {
             yawTrim = wrap180(yawTrim + step);
             rawYaw = wrap180(rawYaw + step);
             pendingErr -= step;
-            if (Math.abs(pendingErr) < (MAG_DEADBAND_DEG * 0.5)) {
+            if (Math.abs(pendingErr) < 1e-4) {
                 pendingErr = 0.0;
             }
         } else if (YAW_AUTOCENTER && !compassActive
@@ -1046,6 +1076,7 @@ public final class Fusion {
         yawTrim = 0.0;
         lastYawRaw = 0.0;
         clearCompassAnchor();
+        resetMagBaseline();
         yaw = 0.0;
         pitch = 0.0;
         roll = 0.0;
