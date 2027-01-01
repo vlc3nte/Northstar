@@ -1,6 +1,6 @@
-<p align="center">
-  <img src="logo.png" alt="Northstar Logo" width="420" />
-</p>
+\<p align="center">
+  \<img src="logo.png" alt="Northstar Logo" width="420" />
+\</p>
 
 ---
 
@@ -38,7 +38,10 @@ https://www.virustotal.com/gui/file/c4e6c21eb945c3b7fd78ee2711cfaff5bbdc08501ca4
 - **Intelligent calibration:** Includes manual gyroscope calibration and automatic drift compensation.
 - **Compass Assist:** Optional magnetic heading assistance to reduce long-term yaw drift.
 - **Adaptive smoothing:** Balances tracking stability and responsiveness according to head movement.
+- **Motion prediction:** Predicts head movement by up to **0–30 ms**, with deceleration damping to reduce overshoot when stopping.
+- **Magnetic interference rejection:** Ignores compass corrections when magnetic field strength drops or spikes by **15% or more**.
 - **Custom HUD:** Minimalist dashboard with live telemetry, adaptive colors, and dynamic backgrounds.
+- **Presets tab:** Save, load, overwrite, and delete custom profiles alongside the built-in **DEFAULT** preset.
 - **Headset-friendly controls:** Recenter and calibration shortcuts using physical volume buttons.
 
 ---
@@ -56,11 +59,13 @@ Northstar reads your phone's motion sensors directly through Android's native se
 - **Motion-aware calibration:** Accounts for small involuntary head movements during calibration, so you don't need to sit perfectly still.
 - **Gravity tilt correction:** Uses the accelerometer to keep pitch and roll aligned with real-world gravity.
 - **Optional compass assistance:** Uses the magnetometer as a heading reference to help reduce long-term yaw drift.
+- **Magnetic interference rejection:** Ignores compass corrections when magnetic field strength drops or spikes by 15% or more.
 
 ### Adaptive Filtering
 
 - **Speed-based smoothing:** Keeps slow, subtle glances smooth while remaining responsive during fast head turns, such as checking your six in a dogfight.
 - **Stability control:** Filters out small unwanted movements when looking at cockpit instruments without adding noticeable lag to intentional movement.
+- **Motion prediction:** Predicts head movement by up to 0–30 ms, using braking damping to reduce overshoot during deceleration.
 - **Yaw auto-centering:** Gradually compensates for yaw drift when compass assistance is disabled.
 
 ### Low-Latency UDP Streaming
@@ -118,6 +123,7 @@ The central scope provides a live visualization of your head orientation.
 - Heading and pitch visualization.
 - Real-time roll indicator.
 - Interactive access to Settings.
+- Swipe horizontally or tap the scope to slide between the **Main HUD**, **Settings**, and **Presets** screens.
 
 ### Live Telemetry
 
@@ -161,7 +167,9 @@ Haptic feedback communicates calibration progress:
 | Destination IP | `192.168.15.3` | PC address for UDP transmission. |
 | UDP Port | `4242` | OpenTrack listening port. |
 | Smoothing | `80` | Controls output smoothness and responsiveness. |
-| Stability | `50` | Reduces unwanted micro-movements. |
+| Stability | `60` | Reduces unwanted micro-movements. |
+| Prediction | `15 ms` | Motion prediction amount. Adjustable from 0–30 ms. |
+| Output Rate | `120 Hz` | UDP transmission frequency. Adjustable from 15–240 Hz. |
 | Volume Recenter | `true` | Enables volume button shortcuts. |
 | Adaptive Colors | `true` | Dynamically adapts HUD colors to the background. |
 | Tilt Correction | `true` | Helps stabilize pitch and roll. |
@@ -176,12 +184,12 @@ Northstar is designed to take advantage of the sensor capabilities of modern And
 | Metric | Performance |
 | --- | --- |
 | Gyroscope sampling | Up to ~400–420 Hz |
-| Default UDP transmission | 75 Hz |
+| Default UDP transmission | 120 Hz |
 | UDP protocol | OpenTrack compatible |
 | Network | Local Wi-Fi |
 | Tracking | 3-DOF capable |
 
-<sub>Actual performance depends on device hardware, Android version, sensor capabilities, and network conditions.</sub>
+\<sub>Actual performance depends on device hardware, Android version, sensor capabilities, and network conditions.\</sub>
 
 ---
 
@@ -195,6 +203,8 @@ Northstar includes several personalization options:
 - Configurable compass assistance.
 - Custom UDP destination and port.
 - Adjustable tracking behavior.
+- Motion prediction adjustment.
+- Custom presets with save, load, overwrite, and delete functionality.
 
 ---
 
