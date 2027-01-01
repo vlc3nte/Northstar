@@ -2,6 +2,8 @@ package com.whiff.northstar.core;
 
 import android.util.Log;
 
+import java.util.Locale;
+
 /**
  * Port of core/fusion.lua.
  * Quaternion gyroscope integration (no cross-axis coupling),
@@ -104,7 +106,13 @@ public final class Fusion {
     private double smoothing = 30.0 - DEFAULT_SMOOTHING * 0.28;
     private double stabPct = DEFAULT_STABILITY;
     private double stabMin = Math.pow(STAB_MIN, DEFAULT_STABILITY / 100.0);
+    private double predictionMs = Config.DEFAULT_PREDICTION_MS;
     private double speed = 0.0;
+
+    // Angular velocity low-pass filter (~20 Hz cutoff) & prediction state
+    private double lpx = 0.0, lpy = 0.0, lpz = 0.0;
+    private double prevFiltSpeed = 0.0;
+    private double predYaw = 0.0, predPitch = 0.0, predRoll = 0.0;
 
     // Pose state
     private double clock = 0.0;
@@ -167,6 +175,8 @@ public final class Fusion {
     private boolean magLearned = false;
     private double magSign = 1.0;
     private int magVotes = 0;
+    private boolean hasVotedPos = false;
+    private boolean hasVotedNeg = false;
     private int voteAlert = 0;
     private boolean hasLastVoteY = false;
     private double lastVoteY = 0.0;
@@ -174,11 +184,27 @@ public final class Fusion {
     private boolean resetAlert = false;
     private String lastStateLog = "";
     private double lastGateStamp = Double.NEGATIVE_INFINITY;
+    private double baselineMag = 0.0;
+    private boolean hasBaselineMag = false;
+    private boolean lastMagRejected = false;
+    private double rejectedSince = 0.0;
+    private double lastMagLogClock = -999.0;
+    private double lastPredLogClock = -999.0;
+    private double accelLP = 0.0;
+
+    private static void logDebug(String msg) {
+        if (!DEBUG) return;
+        try {
+            android.util.Log.d("NorthstarFusion", msg);
+        } catch (Throwable ignored) {
+        }
+    }
 
     // Scratch arrays to avoid GC allocations at 400 Hz
     private final double[] qTmp = new double[4];
     private final double[] rTmp = new double[9];
     private final double[] aTmp = new double[3];
+    private final double[] pqTmp = new double[4];
 
     private void logCompass(String msg) {
         if (!DEBUG) return;
@@ -312,6 +338,8 @@ public final class Fusion {
         magLearned = false;
         magSign = 1.0;
         magVotes = 0;
+        hasVotedPos = false;
+        hasVotedNeg = false;
         voteAlert = 0;
         hasLastVoteY = false;
         magFaultT = 0.0;
@@ -348,6 +376,11 @@ public final class Fusion {
             hasMagFast = false;
             hasMagLastClock = false;
             magSeenClock = Double.NEGATIVE_INFINITY;
+            baselineMag = 0.0;
+            hasBaselineMag = false;
+            lastMagRejected = false;
+            rejectedSince = 0.0;
+            lastMagLogClock = -999.0;
             logCompass("assist ON");
         } else if (!on && magOn) {
             logCompass("assist OFF");
@@ -360,6 +393,8 @@ public final class Fusion {
         double age = clock - magSeenClock;
         if (!magOn) {
             st = "off";
+        } else if (lastMagRejected) {
+            st = "interference";
         } else if (age > MAG_NO_SIGNAL_SEC) {
             st = "no signal";
         } else if (!magLearned) {
@@ -380,8 +415,77 @@ public final class Fusion {
         return new CompassDebug(hasMagFast, magFast, stillTime, magVotes, dy, dh);
     }
 
+    public synchronized void setMag(double mx, double my, double mz) {
+        if (!Double.isFinite(mx) || !Double.isFinite(my) || !Double.isFinite(mz)) return;
+        double mag = Math.sqrt(mx * mx + my * my + mz * mz);
+        if (mag < 1e-6) return;
+        if (!hasBaselineMag) {
+            baselineMag = mag;
+            hasBaselineMag = true;
+            if (DEBUG) {
+                logDebug(String.format(Locale.US, "Mag baseline locked: %.2f uT", baselineMag));
+            }
+        }
+    }
+
+    public synchronized boolean isMagInterfered(double mx, double my, double mz) {
+        if (!hasBaselineMag || baselineMag <= 0.0) return false;
+        double currentMag = Math.sqrt(mx * mx + my * my + mz * mz);
+        if (currentMag < 1e-6) return lastMagRejected;
+        double diff = Math.abs(currentMag - baselineMag);
+        double diffRatio = diff / baselineMag;
+        double percent = diffRatio * 100.0;
+
+        boolean rejected;
+        if (!lastMagRejected) {
+            rejected = (diffRatio > 0.15);
+        } else {
+            rejected = (diffRatio >= 0.10);
+        }
+
+        if (rejected) {
+            if (!lastMagRejected) {
+                rejectedSince = clock;
+            } else if (clock - rejectedSince > 30.0) {
+                baselineMag = currentMag;
+                lastMagRejected = false;
+                rejectedSince = 0.0;
+                if (DEBUG) {
+                    logDebug(String.format(Locale.US, "Mag interference timeout (>30s), accepting cur=%.2f uT as new baseline", baselineMag));
+                }
+                return false;
+            }
+        } else {
+            rejectedSince = 0.0;
+        }
+
+        if (rejected != lastMagRejected || (rejected && (clock - lastMagLogClock >= 1.0))) {
+            lastMagRejected = rejected;
+            lastMagLogClock = clock;
+            if (DEBUG) {
+                logDebug(String.format(Locale.US, "Mag %s | cur=%.2f uT, base=%.2f uT (diff=%.1f%%)",
+                        rejected ? "REJECTED" : "OK", currentMag, baselineMag, percent));
+            }
+        }
+        return rejected;
+    }
+
+    public synchronized void setCompass(double h, double mx, double my, double mz) {
+        if (!magOn) return;
+        setMag(mx, my, mz);
+        if (isMagInterfered(mx, my, mz)) {
+            logCompass("Magnetic interference detected (>15% deviation), skipping compass update");
+            return;
+        }
+        setCompassInternal(h);
+    }
+
     public synchronized void setCompass(double h) {
         if (!magOn) return;
+        setCompassInternal(h);
+    }
+
+    private void setCompassInternal(double h) {
         if (!Double.isFinite(h) || h < 0.0 || h > 360.0) {
             logCompass("setCompass invalid h=" + h);
             return;
@@ -452,23 +556,43 @@ public final class Fusion {
 
             if (passYaw && passHdg && passRatio && passDist) {
                 int deltaVote = (ratio > 0.0) ? 1 : -1;
-                magVotes += deltaVote;
-                int absVotes = Math.abs(magVotes);
-                if (absVotes == 1 || absVotes == 2) {
-                    voteAlert = absVotes;
+                boolean isPosDir = dy > 0.0;
+                boolean isNegDir = dy < 0.0;
+                boolean acceptVote = false;
+                if (isPosDir && !hasVotedPos) {
+                    hasVotedPos = true;
+                    acceptVote = true;
+                } else if (isNegDir && !hasVotedNeg) {
+                    hasVotedNeg = true;
+                    acceptVote = true;
                 }
-                lastVoteY = y;
-                hasLastVoteY = true;
-                logCompass(String.format("VOTE %+d -> votes=%d/%d dy=%.1f dh=%.1f ratio=%.2f y=%.1f",
-                        deltaVote, magVotes, MAG_VOTES_REQ, dy, d, ratio, y));
-                if (Math.abs(magVotes) >= MAG_VOTES_REQ) {
-                    magLearned = true;
-                    magSign = (magVotes > 0) ? 1.0 : -1.0;
-                    magCenter = wrap180(anchorH - magSign * anchorY);
-                    hasCenter = true;
-                    magFaultT = 0.0;
-                    logCompass(String.format("LEARNED! sign=%.0f center=%.1f votes=%d",
-                            magSign, magCenter, magVotes));
+
+                if (acceptVote) {
+                    magVotes += deltaVote;
+                    int absVotes = Math.abs(magVotes);
+                    if (absVotes == 1 || absVotes == 2) {
+                        voteAlert = absVotes;
+                    }
+                    lastVoteY = y;
+                    hasLastVoteY = true;
+                    logCompass(String.format("VOTE %+d -> votes=%d/%d dy=%.1f dh=%.1f ratio=%.2f y=%.1f pos=%s neg=%s",
+                            deltaVote, magVotes, MAG_VOTES_REQ, dy, d, ratio, y, hasVotedPos, hasVotedNeg));
+                    if (hasVotedPos && hasVotedNeg && Math.abs(magVotes) < MAG_VOTES_REQ) {
+                        magVotes = 0;
+                        hasVotedPos = false;
+                        hasVotedNeg = false;
+                        hasLastVoteY = false;
+                        voteAlert = 0;
+                        logCompass("vote deadlock reset");
+                    } else if (Math.abs(magVotes) >= MAG_VOTES_REQ && hasVotedPos && hasVotedNeg) {
+                        magLearned = true;
+                        magSign = (magVotes >= 0) ? 1.0 : -1.0;
+                        magCenter = wrap180(anchorH - magSign * anchorY);
+                        hasCenter = true;
+                        magFaultT = 0.0;
+                        logCompass(String.format("LEARNED! sign=%.0f center=%.1f votes=%d",
+                                magSign, magCenter, magVotes));
+                    }
                 }
             }
             return;
@@ -484,7 +608,9 @@ public final class Fusion {
         if (Math.abs(e) > MAG_FAULT_DEG) {
             magFaultT += ds;
             pendingErr = 0.0;
-            logCompass(String.format("FAULT err=%.1f faultT=%.2f/%.1f", e, magFaultT, MAG_FAULT_TIME));
+            if (DEBUG) {
+                logCompass(String.format("FAULT err=%.1f faultT=%.2f/%.1f", e, magFaultT, MAG_FAULT_TIME));
+            }
             if (magFaultT > MAG_FAULT_TIME) {
                 resetCompassLearning(true);
             }
@@ -520,6 +646,15 @@ public final class Fusion {
 
     public synchronized double getStability() {
         return stabPct;
+    }
+
+    public synchronized void setPredictionMs(double ms) {
+        if (!Double.isFinite(ms)) ms = 0.0;
+        predictionMs = Config.clampPredictionMs(ms);
+    }
+
+    public synchronized double getPredictionMs() {
+        return predictionMs;
     }
 
     public synchronized void setBias(double x, double y, double z) {
@@ -656,6 +791,12 @@ public final class Fusion {
         double rz = gz - biasZ;
         double dps = Math.sqrt(rx * rx + ry * ry + rz * rz) * RAD_TO_DEG;
 
+        // Low-pass filter angular velocity at ~20 Hz cutoff (tau = 1/(2*pi*20) ~= 0.0079577s)
+        double alphaW = 1.0 - Math.exp(-dt / 0.0079577);
+        lpx += (rx - lpx) * alphaW;
+        lpy += (ry - lpy) * alphaW;
+        lpz += (rz - lpz) * alphaW;
+
         double kw = 1.0 - Math.exp(-dt / STILL_WINDOW);
         mvx += (rx - mvx) * kw;
         mvy += (ry - mvy) * kw;
@@ -770,17 +911,108 @@ public final class Fusion {
         pitch = pitch + epitch * a;
         roll = wrap180(roll + eroll * a);
 
+        if (predictionMs > 0.0) {
+            double wxP = lpx;
+            double wyP = lpy;
+            double wzP = lpz;
+            double wMag = Math.sqrt(wxP * wxP + wyP * wyP + wzP * wzP);
+            double wSpeedDps = wMag * RAD_TO_DEG;
+
+            double rawAccel = (dt > 0.0) ? (wSpeedDps - prevFiltSpeed) / dt : 0.0;
+            prevFiltSpeed = wSpeedDps;
+            double alphaAccel = 1.0 - Math.exp(-dt / 0.03);
+            accelLP += (rawAccel - accelLP) * alphaAccel;
+            double accel = accelLP;
+
+            // Fades out near idle stability deadband (< 0.5 dps)
+            double fMotion = clamp((wSpeedDps - 0.5) / 2.0, 0.0, 1.0);
+
+            // Deceleration damping factor during rapid head turn braking
+            double fDecel = 1.0;
+            if (accel < 0.0) {
+                fDecel = clamp(1.0 + accel / 400.0, 0.0, 1.0);
+            }
+
+            double tEff = (predictionMs * 0.001) * fMotion * fDecel;
+
+            if (tEff > 1e-5 && wMag > 1e-4) {
+                double ang = wMag * tEff;
+                double half = ang * 0.5;
+                double c = Math.cos(half);
+                double k = Math.sin(half) * tEff / ang;
+
+                qmul(qw, qx, qy, qz, c, wxP * k, wyP * k, wzP * k, pqTmp);
+                double n = 1.0 / Math.sqrt(
+                        pqTmp[0] * pqTmp[0] + pqTmp[1] * pqTmp[1] + pqTmp[2] * pqTmp[2] + pqTmp[3] * pqTmp[3]);
+                pqTmp[0] *= n;
+                pqTmp[1] *= n;
+                pqTmp[2] *= n;
+                pqTmp[3] *= n;
+
+                qmul(qrw, -qrx, -qry, -qrz, pqTmp[0], pqTmp[1], pqTmp[2], pqTmp[3], qTmp);
+                quatToAngles(qTmp[0], qTmp[1], qTmp[2], qTmp[3], aTmp);
+                double rawPredYaw = wrap180(aTmp[0] + yawTrim);
+                double rawPredPitch = aTmp[1];
+                double rawPredRoll = aTmp[2];
+
+                if (DEBUG && clock - lastPredLogClock >= 1.0) {
+                    lastPredLogClock = clock;
+                    double yawDelta = wrap180(rawPredYaw - yaw);
+                    logDebug(String.format(Locale.US, "Pred | t_eff=%.1f ms | yawDelta=%.2f deg", tEff * 1000.0, yawDelta));
+                }
+
+                double ePredYaw = wrap180(rawPredYaw - predYaw);
+                double ePredPitch = rawPredPitch - predPitch;
+                double ePredRoll = wrap180(rawPredRoll - predRoll);
+
+                predYaw = wrap180(predYaw + ePredYaw * a);
+                predPitch = predPitch + ePredPitch * a;
+                predRoll = wrap180(predRoll + ePredRoll * a);
+            } else {
+                double ePredYaw = wrap180(rawYaw - predYaw);
+                double ePredPitch = rawPitch - predPitch;
+                double ePredRoll = wrap180(rawRoll - predRoll);
+
+                predYaw = wrap180(predYaw + ePredYaw * a);
+                predPitch = predPitch + ePredPitch * a;
+                predRoll = wrap180(predRoll + ePredRoll * a);
+            }
+        } else {
+            prevFiltSpeed = 0.0;
+            double ePredYaw = wrap180(rawYaw - predYaw);
+            double ePredPitch = rawPitch - predPitch;
+            double ePredRoll = wrap180(rawRoll - predRoll);
+
+            predYaw = wrap180(predYaw + ePredYaw * a);
+            predPitch = predPitch + ePredPitch * a;
+            predRoll = wrap180(predRoll + ePredRoll * a);
+        }
+
         if (out != null) {
-            out.yaw = yaw;
-            out.pitch = pitch;
-            out.roll = roll;
+            if (predictionMs > 0.0) {
+                out.yaw = predYaw;
+                out.pitch = predPitch;
+                out.roll = predRoll;
+            } else {
+                out.yaw = yaw;
+                out.pitch = pitch;
+                out.roll = roll;
+            }
         }
     }
 
     public synchronized void get(Orientation out) {
-        out.yaw = yaw;
-        out.pitch = pitch;
-        out.roll = roll;
+        if (out != null) {
+            if (predictionMs > 0.0) {
+                out.yaw = predYaw;
+                out.pitch = predPitch;
+                out.roll = predRoll;
+            } else {
+                out.yaw = yaw;
+                out.pitch = pitch;
+                out.roll = roll;
+            }
+        }
     }
 
     public synchronized void setOrientation(double y, double p, double r) {
@@ -804,6 +1036,9 @@ public final class Fusion {
         yaw = y;
         pitch = p;
         roll = r;
+        predYaw = y;
+        predPitch = p;
+        predRoll = r;
     }
 
     public synchronized void recenter() {
@@ -814,6 +1049,12 @@ public final class Fusion {
         yaw = 0.0;
         pitch = 0.0;
         roll = 0.0;
+        predYaw = 0.0;
+        predPitch = 0.0;
+        predRoll = 0.0;
+        lpx = 0.0; lpy = 0.0; lpz = 0.0;
+        prevFiltSpeed = 0.0;
+        accelLP = 0.0;
 
         if (tiltFault) {
             tiltFault = false;
@@ -832,6 +1073,14 @@ public final class Fusion {
         yaw = 0.0;
         pitch = 0.0;
         roll = 0.0;
+        predYaw = 0.0;
+        predPitch = 0.0;
+        predRoll = 0.0;
+        lpx = 0.0; lpy = 0.0; lpz = 0.0;
+        prevFiltSpeed = 0.0;
+        accelLP = 0.0;
+        rejectedSince = 0.0;
+        lastPredLogClock = -999.0;
         speed = 0.0;
         mvx = 0.0; mvy = 0.0; mvz = 0.0;
         varLP = (10.0 / RAD_TO_DEG) * (10.0 / RAD_TO_DEG);
